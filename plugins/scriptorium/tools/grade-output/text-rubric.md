@@ -82,5 +82,6 @@ Because there is no `ocr`/`vision` rung for these formats, a content-defect
 failure here has nowhere higher to escalate — see `commands/extract.md`'s
 Decide step: a text-mode content-defect failure goes straight to
 `needs-human` on the first miss, not a wasted retry of an already-
-deterministic extraction. `missing_image`/`bad_caption` are the exception:
-those still retry (redo just the image/caption step), same as pdf/pptx.
+deterministic extraction. `missing_image` goes there too: the extract
+script drops the same image on every retry. `bad_caption` is the
+exception: it still retries (redo just the caption step), same as pdf/pptx.

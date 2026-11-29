@@ -69,7 +69,7 @@ def furniture_doc(tmp_project):
 def _make_region_pdf(path: Path, draw_fn):
     """A small single-page (letter-size) PDF built directly with fitz's
     draw_rect/draw_line, saved then reopened so pdfplumber (used by
-    lib/figures.py's real_table_bboxes) reads the same bytes the returned
+    lib/figures.py's page_tables) reads the same bytes the returned
     `page` object sees. Returns (doc, page) -- caller closes `doc`."""
     doc = fitz.open()
     page = doc.new_page(width=612, height=792)

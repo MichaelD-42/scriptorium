@@ -131,7 +131,7 @@ class TestDecide:
 
     def test_image_issue_keeps_the_tier_and_rechecks_images(self):
         out = _decide(
-            _report([_page(1, ["missing_image"])]), {1: "text"}, input_format="html"
+            _report([_page(1, ["missing_image"])]), {1: "text"}, input_format="pdf"
         )
         assert out["status"] == "retrying"
         assert out["escalated_pages"]["1"] == {
@@ -140,6 +140,21 @@ class TestDecide:
             "body": False,
             "reason": "missing_image",
         }
+
+    def test_digital_native_missing_image_is_needs_human_at_once(self):
+        """The format's extract script drops the same image on every retry."""
+        out = _decide(
+            _report([_page(1, ["missing_image"], "image dropped")]), {1: "text"}, input_format="docx"
+        )
+        assert out["status"] == "needs-human"
+        assert "image dropped" in out["reason"]
+
+    def test_digital_native_bad_caption_still_retries(self):
+        out = _decide(
+            _report([_page(1, ["bad_caption"])]), {1: "text"}, input_format="xlsx"
+        )
+        assert out["status"] == "retrying"
+        assert out["escalated_pages"]["1"]["recheck_images"] is True
 
     def test_content_and_image_issue_on_one_page(self):
         out = _decide(_report([_page(4, ["dropped_text", "bad_caption"])]), {4: "text"})

@@ -69,7 +69,9 @@ own is counted at `vision`.
    - A page tagged `split_paragraph` → needs a human: page-break joins are
      a script rule (`lib/elements.py`), so no tier changes the result.
    - A page tagged only `missing_image`/`bad_caption`/`bad_mermaid` → same
-     tier, `recheck_images`, `body: false`. This retries for every format.
+     tier, `recheck_images`, `body: false`. This retries for every format,
+     except `missing_image` on `docx`/`xlsx`/`html` → needs a human: the
+     format's extract script drops the same image again.
      A page escalated for both its body and its images keeps `body: true`.
    - The reason is the grader's `reason` text from the grade shard, or the
      tags when the grader wrote none.

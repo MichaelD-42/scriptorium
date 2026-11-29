@@ -108,6 +108,8 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
                 human.append(f"page {page}: {reason} (already at tier {tier})")
             else:
                 escalate(page, next_tier, bool(issues & grades.IMAGE_ISSUES), reason)
+        elif fmt in DIGITAL_NATIVE and "missing_image" in issues:
+            human.append(f"page {page}: {reason} (digital-native image extraction is deterministic)")
         else:
             escalate(page, tier, True, reason, body=False)
 

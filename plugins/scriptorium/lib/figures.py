@@ -600,14 +600,6 @@ def _is_content_frame(table_bbox, rect) -> bool:
     return table_area / rect_area > FRAME_TABLE_CONTENT_FRACTION and furniture_lib.bbox_matches(table_bbox, rect)
 
 
-def real_table_bboxes(
-    pdf_path: Path, page_number: int, frame_tables: list[dict] | None = None,
-    content_rect: list[float] | None = None,
-) -> list[list[float]]:
-    """The bboxes of `page_tables`."""
-    return [t["bbox"] for t in page_tables(pdf_path, page_number, frame_tables, content_rect)]
-
-
 def is_grid_table(table: dict, drawings: list[dict] | None = None) -> bool:
     """Follow-up R11, re-review 2 I1: True when `table` (a `page_tables`
     entry) is a chart's grid, not a table: at most

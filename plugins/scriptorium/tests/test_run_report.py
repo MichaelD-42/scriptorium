@@ -78,8 +78,8 @@ class TestAttemptTiming:
                 {
                     "page_number": 1,
                     "score": 0.5,
-                    "issues": ["missing_image"],
-                    "reason": "logo missing",
+                    "issues": ["bad_caption"],
+                    "reason": "caption reads Image",
                 }
             ],
             passed=False,
@@ -91,7 +91,7 @@ class TestAttemptTiming:
         first = _state(tmp_project)["a"]["attempts"][0]
         assert first["status"] == "retrying"
         assert first["escalated_pages"] == {
-            "1": {"tier": "text", "recheck_images": True, "body": False, "reason": "logo missing"}
+            "1": {"tier": "text", "recheck_images": True, "body": False, "reason": "caption reads Image"}
         }
 
         run_script(
@@ -275,7 +275,7 @@ class TestCost:
         bin_dir = self._fake_ccusage(tmp_path, monkeypatch, [1.0, 1.25, 1.25, 2.0])
         _queue(tmp_project, "a")
         run_script("queue-state/scripts/state.py", "next", cwd=tmp_project)
-        _grade_report("a", [{"page_number": 1, "score": 0.5, "issues": ["missing_image"], "reason": "x"}], passed=False)
+        _grade_report("a", [{"page_number": 1, "score": 0.5, "issues": ["bad_caption"], "reason": "x"}], passed=False)
         run_script("queue-state/scripts/state.py", "decide", "--doc", "a", cwd=tmp_project)
         _grade_report("a", [{"page_number": 1, "score": 1.0, "issues": []}])
         run_script("queue-state/scripts/state.py", "decide", "--doc", "a", cwd=tmp_project)
