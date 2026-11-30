@@ -1135,10 +1135,11 @@ def _merge_figure_zones(
     page. A table mostly inside a zone is the figure's (`table_in_figure`);
     a table only partly inside it, or a flow line inside the zone, keeps
     the parts as they were. A group of ZONE_MIN_LABEL_CLUSTER or more
-    labels with no part, not inside a table (a small-font table), is
+    labels with no part is
     recorded as `figure_labels`. A bitmap or label on a bitmap panel
     belongs to the panel's figure and takes no part. Changes `regions`
-    and `excluded_regions` in place."""
+    and `excluded_regions` in place. A label line inside a table is the
+    table's text (a small-font table), so it joins no group."""
     page_height = page.rect.height
     body_size = _document_body_size(page)
     flow, labels = [], []
@@ -1148,7 +1149,8 @@ def _merge_figure_zones(
         kind = line_kind(line, body_size)
         if kind == "flow":
             flow.append(line["bbox"])
-        elif kind == "label":
+        elif kind == "label" and not any(line_in_region(line["bbox"], t["bbox"]) for t in tables):
+            # A small-font table's cell text is the table's, not a figure label.
             labels.append(line["bbox"])
     parts = [r["bbox"] for r in regions] + [r["bbox"] for r in excluded_regions if r["reason"] == "tiny"]
     parts += [
@@ -1184,7 +1186,6 @@ def _merge_figure_zones(
         label_boxes = [b for b, is_part in group if not is_part]
         union = _union_bbox([b for b, _ in group])
         if not part_boxes:
-            label_boxes = [l for l in label_boxes if not any(line_in_region(l, t["bbox"]) for t in tables)]
             if len(label_boxes) >= ZONE_MIN_LABEL_CLUSTER:
                 excluded_regions.append({"bbox": union, "reason": "figure_labels"})
             continue

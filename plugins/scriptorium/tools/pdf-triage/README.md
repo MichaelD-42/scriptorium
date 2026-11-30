@@ -91,7 +91,7 @@ says which ones this document needed:
 | quirk | detected when | measure |
 |---|---|---|
 | `layout_table` | a table under half filled with a cell of 150+ characters: a grid that arranges prose (`lib/figures.py`'s `is_layout_table`) | `extract-text` reads its text as headings and paragraphs, not as a table |
-| `heading_in_block` | a text block whose first line is an accent heading (heavy, coloured) and whose other lines are not | `extract-text` splits the heading off |
+| `heading_in_block` | a text block whose first lines are in a heading style (bold, accent, or larger) and whose next line is not: a heading PyMuPDF grouped with its body | `extract-text` splits the heading off when it is one (a TOC entry, or a heading by size) |
 | `side_margin_text` | a rotated line in the left or right margin band | removed as furniture by `extract-text` and `merge` |
 | `garbled_text_layer` | a page's text layer is mostly unmappable glyphs | the page goes to OCR (its tier) |
 | `text_language` | the text layer's stopwords are not only English (`deu`, `fra`, `spa`, `ita`, `nld`) | the orchestrator adds the languages to `ensure_language.py --extra`, for scans and bitmap labels |
@@ -177,7 +177,9 @@ no printed TOC found.
   the result closely, expect retries).
 - `body_size`: the document's dominant running-text font size, measured once
   across every page (character-weighted, so a page with just a heading and
-  a short caption doesn't skew it). Pass straight through to every
+  a short caption doesn't skew it). Text inside a table is left out, so
+  pages of small-print tables don't outweigh the prose; a document that is
+  all table counts every character. Pass straight through to every
   `extract-text` call for this document as `--body-size` — a single page's
   own text is often too sparse to reliably tell a heading from body text on
   its own.

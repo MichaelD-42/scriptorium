@@ -19,6 +19,26 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.3
+
+Heading and body-size fixes.
+
+- **Headings grouped with their body**: a TOC-listed heading that PyMuPDF
+  put in one text block with the paragraph below it (a bold heading that
+  wraps onto a second line, then the body) came out as a paragraph. The
+  heading lines at the top of a block are now split off whenever they are
+  a heading.
+- **Body size ignores tables**: triage's `body_size` leaves out text inside
+  tables. A document with more 6 pt table text than 12 pt prose got body
+  size 6, so every 12 pt paragraph became a heading. A small-font table's
+  cell text no longer counts as figure labels either, so such a table stays
+  a table and is not taken into a figure next to it.
+- **md-tree file names**: a file or folder name's slug is at most 60
+  characters. A paragraph taken for a heading made a name over 255 bytes,
+  and `assemble.py --format md-tree` stopped before writing `index.md`.
+- **Missing images on docx/xlsx/html** go to a human at once: the
+  format's extract script drops the same image on every retry.
+
 ## 0.8.2
 
 Python support.
@@ -146,7 +166,7 @@ Fixes from a repository audit.
 - **Pre-analysis** (pdf): before extraction, triage records the detection
   scopes (scans, bitmaps, data tables, furniture, TOC, text languages) and
   quirks, each with its measure: `layout_table` (now read as headings and
-  paragraphs, not a table), `heading_in_block` (an accent heading sharing a
+  paragraphs, not a table), `heading_in_block` (a heading sharing a
   block with its body is split off), `side_margin_text`,
   `garbled_text_layer`, `text_language` (passed to OCR, so a German scan or
   screenshot is no longer read as English). The KSEM guide's pages now come

@@ -940,6 +940,24 @@ def row_value_x(group: list[dict]) -> float | None:
     return None
 
 
+def _line_style(line: dict) -> tuple:
+    return line["bold"], round(line["max_size"], 1), bool(line.get("accent"))
+
+
+def leading_heading_run(kept_lines: list[dict]) -> int:
+    """How many lines at the top of a block share the first line's style
+    (bold, size, accent) when that style is a heading's (bold, accent, or
+    larger than the next line): a heading that wraps, then the body below
+    it in another style. `len(kept_lines)` when the block has one style."""
+    first = _line_style(kept_lines[0])
+    k = 1
+    while k < len(kept_lines) and _line_style(kept_lines[k]) == first:
+        k += 1
+    if k < len(kept_lines) and (first[0] or first[2] or first[1] > _line_style(kept_lines[k])[1]):
+        return k
+    return len(kept_lines)
+
+
 def merge_list_and_paragraph_blocks(
     blocks_and_lines: list[tuple[dict, list[dict]]],
     body_size: float,
@@ -1032,6 +1050,18 @@ def merge_list_and_paragraph_blocks(
                 i += 2
                 continue
 
+        # Triage's `heading_in_block` quirk: a heading that PyMuPDF grouped
+        # with the body (or list) below it is a heading of its own.
+        heading_lines = leading_heading_run(kept_lines)
+        if heading_lines < len(kept_lines):
+            heading = build_block_element(block, kept_lines[:heading_lines], body_size, toc_lookup, heading_size_ranks)
+            if heading is not None and heading["type"] == "heading":
+                elements.append(heading)
+                kept_lines = kept_lines[heading_lines:]
+                first_line = kept_lines[0]
+                stripped_first = first_line["text"].strip()
+                prev_paragraph_line = None  # the body never joins a paragraph above its heading
+
         # Fix round 1 (reviewer Finding 1): the real document's actual
         # marker shape -- a glyph drawn larger than its text -- lands as
         # two LINES of ONE block, not the cross-block case above and not
@@ -1081,15 +1111,6 @@ def merge_list_and_paragraph_blocks(
                     open_item, open_item_text_x = None, None
                 i += 1
                 continue
-
-        # Triage's `heading_in_block` quirk: an accent heading line that
-        # PyMuPDF grouped with the body below it is a heading of its own.
-        if len(kept_lines) > 1 and kept_lines[0].get("accent") and not any(ln.get("accent") for ln in kept_lines[1:]):
-            heading = build_block_element(block, kept_lines[:1], body_size, toc_lookup, heading_size_ranks, list_level_lookup)
-            if heading is not None and heading["type"] == "heading":
-                elements.append(heading)
-                kept_lines = kept_lines[1:]
-                prev_paragraph_line = None  # the body never joins a paragraph above its heading
 
         element = build_block_element(block, kept_lines, body_size, toc_lookup, heading_size_ranks, list_level_lookup)
 

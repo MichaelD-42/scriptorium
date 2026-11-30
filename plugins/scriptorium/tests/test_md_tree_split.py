@@ -357,6 +357,18 @@ class TestWriteMdTreeIndex:
         assert "[1 Chapter One](01-chapter-one/01.00-chapter-one.md)" in index_md
         assert "[1.1 Section](01-chapter-one/01.01-section.md)" in index_md
 
+    def test_a_paragraph_read_as_a_heading_gets_a_short_file_name(self, tmp_project):
+        """A whole paragraph taken for a heading made a name over 255 bytes."""
+        long_title = "The garden club meets on the first Monday " * 20
+        doc_data = {"doc": "d", "pages": {1: {"page_number": 1, "elements": [
+            {"type": "heading", "level": 1, "text": "Version 2"},
+            {"type": "heading", "level": 2, "text": long_title},
+            {"type": "paragraph", "text": "body"},
+        ]}}}
+        written = assemble.write_md_tree(doc_data, "d", split_depth=2)
+        assert any(p.name == "index.md" for p in written)
+        assert max(len(p.name) for p in written) <= assemble.SLUG_MAX_CHARS + len("01.01-.md")
+
     def test_a_repeated_section_number_gets_its_own_file(self, tmp_project):
         """Two bundled parts that both number "1 General / 1.1 Scope" map to
         one path; the second must not overwrite the first."""

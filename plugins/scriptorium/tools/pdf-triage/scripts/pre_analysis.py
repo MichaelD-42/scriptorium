@@ -50,7 +50,7 @@ LANGUAGE_MIN_HITS = 20
 
 MEASURES = {
     "layout_table": "read as body text (headings, paragraphs in reading order), not as a table: extract-text",
-    "heading_in_block": "the accent-coloured heading line is split off as its own heading: extract-text",
+    "heading_in_block": "the heading lines at the top of the block are split off as their own heading: extract-text",
     "side_margin_text": "removed as page furniture: extract-text, merge",
     "garbled_text_layer": "extracted by OCR instead of the text layer: triage tier",
     "text_language": "OCR language for scanned pages and bitmap labels: ensure_language.py --extra",
@@ -75,12 +75,7 @@ def text_languages(document) -> list[str]:
 
 def _has_heading_in_block(page, body_size: float) -> bool:
     blocks, _ = extract_text.extract_page_text_blocks(page, body_size)
-    return any(
-        len(b["lines"]) > 1
-        and b["lines"][0].get("accent")
-        and not any(ln.get("accent") for ln in b["lines"][1:])
-        for b in blocks
-    )
+    return any(extract_text.leading_heading_run(b["lines"]) < len(b["lines"]) for b in blocks)
 
 
 def _has_side_margin_text(page) -> bool:

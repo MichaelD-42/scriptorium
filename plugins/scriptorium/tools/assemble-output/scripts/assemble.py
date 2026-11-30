@@ -241,9 +241,14 @@ def to_html(doc_data: dict) -> str:
 
 # --- OKF (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) ---
 
+# A file or folder name's slug is at most this long: a heading the scripts
+# got wrong can be a whole paragraph, and a name over 255 bytes is an OSError.
+SLUG_MAX_CHARS = 60
+
+
 def slugify(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    return slug or "section"
+    return slug[:SLUG_MAX_CHARS].rstrip("-") or "section"
 
 
 def split_sections_by_h1(pages: list[dict]) -> list[dict]:
