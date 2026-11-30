@@ -110,3 +110,63 @@ class TestPartlyOpenTopRow:
         pdf.save(str(pdf_path))
         pdf.close()
         assert len(figures_lib.page_tables(pdf_path, 1)) == 2
+
+
+def _open_side_pdf(path) -> None:
+    """A header row whose rules run to the table's right edge, but whose
+    right side has no vertical rule: its group label sits in that open part."""
+    pdf = fitz.open()
+    page = pdf.new_page(width=W, height=H)
+    xs = (64, 200, 330, 450)
+    for y in (40, 52, 72, 92):
+        page.draw_line((xs[0], y), (xs[-1], y), width=0.8)
+    for x in (64, 200):
+        page.draw_line((x, 40), (x, 52), width=0.8)
+    for x in xs:
+        page.draw_line((x, 52), (x, 92), width=0.8)
+    page.insert_text((68, 49), "Shed", fontsize=8)
+    page.insert_text((260, 49), "Garden tools", fontsize=8)
+    for y, row in ((66, ("Item", "Spade", "Rake")), (86, ("Count", "2", "3"))):
+        for x, text in zip(xs, row):
+            page.insert_text((x + 4, y), text, fontsize=8)
+    page.insert_text((64, 140), "Body text below the table.", fontsize=10)
+    pdf.save(str(path))
+    pdf.close()
+
+
+class TestOpenSideRow:
+    def test_a_row_open_at_its_right_side_keeps_its_label(self, tmp_path):
+        pdf = tmp_path / "open_side.pdf"
+        _open_side_pdf(pdf)
+        tables = figures_lib.page_tables(pdf, 1)
+        assert len(tables) == 1
+        assert "Garden tools" in tables[0]["rows"][0]
+
+    def test_two_rules_around_a_heading_are_no_table(self, tmp_path):
+        pdf_path = tmp_path / "rules.pdf"
+        pdf = fitz.open()
+        page = pdf.new_page(width=W, height=H)
+        for y in (40, 60):
+            page.draw_line((64, y), (450, y), width=0.8)
+        page.insert_text((68, 54), "Planting season", fontsize=12)
+        pdf.save(str(pdf_path))
+        pdf.close()
+        assert figures_lib.page_tables(pdf_path, 1) == []
+
+    def test_chart_gridlines_get_no_side_closer(self, tmp_path):
+        """A chart: gridlines that end at one x, two vertical lines across
+        them, and point labels right of those. No side rule goes on at the
+        gridlines' end, so the grid read as a table does not grow over the
+        labels."""
+        pdf_path = tmp_path / "chart.pdf"
+        pdf = fitz.open()
+        page = pdf.new_page(width=W, height=H)
+        for y in (100, 140, 180):
+            page.draw_line((100, y), (300, y), width=0.5)
+        for x in (150, 200):
+            page.draw_line((x, 80), (x, 200), width=0.8)
+        page.insert_text((250, 124), "P1", fontsize=8)
+        page.insert_text((250, 164), "P2", fontsize=8)
+        pdf.save(str(pdf_path))
+        pdf.close()
+        assert [t["bbox"][2] for t in figures_lib.page_tables(pdf_path, 1)] == [200.0]

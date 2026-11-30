@@ -120,3 +120,27 @@ def test_table_drawn_only_by_shading_is_still_found(tmp_path):
     pdf.close()
     tables = figures.page_tables(tmp_path / "zebra.pdf", 1)
     assert [(len(t["rows"]), len(t["rows"][0])) for t in tables] == [(3, 3)], tables
+
+
+def test_a_thin_dark_band_between_rows_is_a_rule(tmp_path):
+    """The rule between the first two rows is a 2.2 pt black band, drawn in
+    pieces whose ends miss the column rules. It highlights no text: its
+    edges still part the rows."""
+    pdf = fitz.open()
+    page = pdf.new_page(width=W, height=H)
+    page.insert_text((100, 200), "Body text above the table.", fontsize=10)
+    ops = ["q 0 0 0 rg\n"]
+    ops += [_raw_rect(x - 0.25, TY[0], x + 0.25, TY[-1], "f") for x in TX]
+    ops += [_raw_rect(TX[0], y - 0.25, TX[-1], y + 0.25, "f") for y in TY if y != TY[1]]
+    for x0, x1 in itertools.pairwise(TX):
+        for a, b in ((x0, x0 + 3.5), (x0 + 3.5, x1)):
+            ops.append(_raw_rect(a, TY[1] - 1.1, b, TY[1] + 1.1, "f"))
+    _append_ops(pdf, page, "".join(ops) + "Q\n")
+    for r, (y0, _y1) in enumerate(itertools.pairwise(TY)):
+        for c, x0 in enumerate(TX[:-1]):
+            page.insert_text((x0 + 5, y0 + 14), f"cell {r}{c}", fontsize=9)
+    pdf.save(str(tmp_path / "band.pdf"))
+    pdf.close()
+    tables = figures.page_tables(tmp_path / "band.pdf", 1)
+    assert len(tables) == 1
+    assert [row[0] for row in tables[0]["rows"]] == ["cell 00", "cell 10", "cell 20"]

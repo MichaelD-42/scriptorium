@@ -464,14 +464,99 @@ def _rows_below_header(pl_page, table) -> list[tuple[float, float]]:
 
 
 def _find_tables(pl_page, crop):
+    settings = {}
     caps = _open_edge_caps(pl_page, crop)
-    return pl_page.find_tables({"explicit_horizontal_lines": caps} if caps else {})
+    if caps:
+        settings["explicit_horizontal_lines"] = caps
+    sides = _open_side_closers(pl_page)
+    if sides:
+        settings["explicit_vertical_lines"] = sides
+    return pl_page.find_tables(settings)
+
+
+def _rule_runs(h_edges: list[dict]) -> list[tuple[float, float, float]]:
+    """`(y, x0, x1)` per horizontal rule: the pieces at one y (within
+    OPEN_EDGE_TOLERANCE) that touch are one rule."""
+    runs: list[list[float]] = []
+    for e in sorted(h_edges, key=lambda e: (round(e["top"]), e["x0"])):
+        last = runs[-1] if runs else None
+        if last and abs(last[0] - e["top"]) <= OPEN_EDGE_TOLERANCE and e["x0"] <= last[2] + OPEN_EDGE_TOLERANCE:
+            last[2] = max(last[2], e["x1"])
+        else:
+            runs.append([e["top"], e["x0"], e["x1"]])
+    return [tuple(r) for r in runs]
+
+
+def _open_side_closers(pl_page) -> list[dict]:
+    """Vertical lines that close a table row open at its left or right side:
+    two neighbouring horizontal rules end at one x with no vertical rule
+    there, a vertical rule elsewhere spans the row (it is part of a table),
+    the table's side rule goes on at that x right above or below the row,
+    and text lies between that rule and the open end. A header row whose
+    outer border is not drawn otherwise loses its cells there, and their
+    text. Two rules around a heading (no vertical rule), or two boxes of a
+    diagram joined by arrows (no text beside the arrows), or a chart's
+    gridlines (no side rule goes on), get no closer."""
+    v_edges = [e for e in pl_page.edges if e["orientation"] == "v"]
+    runs = _rule_runs([e for e in pl_page.edges if e["orientation"] == "h"])
+    if not v_edges or len(runs) < 2:
+        return []
+    words = pl_page.extract_words()
+
+    def spanning(x0: float, x1: float, top: float, bottom: float) -> list[float]:
+        return [
+            e["x0"] for e in v_edges
+            if x0 - OPEN_EDGE_TOLERANCE <= e["x0"] <= x1 + OPEN_EDGE_TOLERANCE
+            and e["top"] <= top + OPEN_EDGE_TOLERANCE and e["bottom"] >= bottom - OPEN_EDGE_TOLERANCE
+        ]
+
+    def holds_text(x0: float, x1: float, top: float, bottom: float) -> bool:
+        return any(
+            x0 <= (w["x0"] + w["x1"]) / 2 <= x1 and top <= (w["top"] + w["bottom"]) / 2 <= bottom for w in words
+        )
+
+    closers = []
+    for end in (1, 2):  # a rule's left end (x0), then its right end (x1)
+        by_x: dict[int, list[tuple]] = {}
+        for run in runs:
+            by_x.setdefault(round(run[end]), []).append(run)
+        for x, group in by_x.items():
+            group.sort()
+            for upper, lower in zip(group, group[1:]):
+                top, bottom = upper[0], lower[0]
+                if any(top < r[0] < bottom and r[1] < x < r[2] for r in runs):
+                    continue  # another rule between them: not neighbours
+                if spanning(x, x, top, bottom):
+                    continue  # closed already
+                if not any(
+                    abs(e["x0"] - x) <= OPEN_EDGE_TOLERANCE
+                    and (abs(e["top"] - bottom) <= OPEN_EDGE_TOLERANCE or abs(e["bottom"] - top) <= OPEN_EDGE_TOLERANCE)
+                    for e in v_edges
+                ):
+                    continue  # no side rule goes on at x: not a table's open side
+                inner = (max(upper[1], lower[1]), x) if end == 2 else (x, min(upper[2], lower[2]))
+                xs = spanning(inner[0] + 2 * OPEN_EDGE_TOLERANCE, inner[1] - 2 * OPEN_EDGE_TOLERANCE, top, bottom)
+                if not xs:
+                    continue  # no vertical rule spans the row: no table
+                nearest = max(xs) if end == 2 else min(xs)
+                if not holds_text(min(nearest, x), max(nearest, x), top, bottom):
+                    continue
+                closers.append({
+                    "x0": x, "x1": x, "top": top, "bottom": bottom, "width": 0, "height": bottom - top,
+                    "orientation": "v", "object_type": "line",
+                })
+    return closers
 
 
 # A fill-only rect thicker than HIGHLIGHT_MIN_SIDE on both sides with an
 # edge more than HIGHLIGHT_RULE_TOLERANCE from every thin rule (a thin rect
 # or a line) is a text highlight, not a cell: its edges are no table edges.
 HIGHLIGHT_MIN_SIDE = 2.0  # pt
+# A dark band at most this thick is a rule, never a highlight (a highlight is
+# light, or its text could not be read): a black spacer band between a
+# header and the first row parts them.
+RULE_BAND_MAX_SIDE = 4.0  # pt
+RULE_BAND_MAX_LIGHTNESS = 0.5
 HIGHLIGHT_RULE_TOLERANCE = 1.5  # pt
 
 
@@ -507,8 +592,17 @@ def _without_fill_rects(pl_page, crop: list[float] | None):
     xs = [e["x0"] for e in rules if e["orientation"] == "v"]
     ys = [e["top"] for e in rules if e["orientation"] == "h"]
 
+    def dark_band(o) -> bool:
+        color = o.get("non_stroking_color")
+        if isinstance(color, (int, float)):
+            color = (color,)
+        if not isinstance(color, (tuple, list)) or not color or not all(isinstance(c, (int, float)) for c in color):
+            return False
+        lightness = 1 - max(color) if len(color) == 4 else sum(color) / len(color)
+        return min(o["width"], o["height"]) <= RULE_BAND_MAX_SIDE and lightness < RULE_BAND_MAX_LIGHTNESS
+
     def highlight(o) -> bool:
-        return thick(o) and not (
+        return thick(o) and not dark_band(o) and not (
             _near_any(o["x0"], xs, HIGHLIGHT_RULE_TOLERANCE) and _near_any(o["x1"], xs, HIGHLIGHT_RULE_TOLERANCE)
             and _near_any(o["top"], ys, HIGHLIGHT_RULE_TOLERANCE) and _near_any(o["bottom"], ys, HIGHLIGHT_RULE_TOLERANCE)
         )

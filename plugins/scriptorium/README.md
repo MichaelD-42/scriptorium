@@ -19,6 +19,20 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.5
+
+Table headers.
+
+- **Header row open at its side**: a header row whose rules run to the
+  table's edge, but whose outer side has no vertical rule, kept no cells
+  there, and its group label became a loose paragraph above the table. Such
+  a row is now closed at that side when the table's side rule goes on right
+  above or below it, a vertical rule elsewhere spans it, and text lies in
+  the open part. A chart's gridlines get no such side.
+- **Dark spacer band**: a black band of 4 pt or less between a header and
+  the first row was read as a text highlight and dropped, so the first data
+  row merged into the header. A dark band that thin is now a rule.
+
 ## 0.8.4
 
 Headings, furniture, lists and tables. Re-run triage: the furniture and
