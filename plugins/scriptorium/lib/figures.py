@@ -874,6 +874,56 @@ def _overlaps_table(bbox, table_bbox) -> bool:
     )
 
 
+# A cluster's drawings outside every table it overlaps, or inside one cell,
+# are a figure of their own when there are at least this many (a shaded
+# cell is one drawing, a chart dozens).
+TABLE_SIDE_FIGURE_MIN_DRAWINGS = 5
+
+
+def _figures_beside_tables(members: list[dict], tables: list[dict]) -> list[list[float]]:
+    """The figures in a cluster that overlaps `tables`: the bbox of its
+    drawings that touch no table, and of those strictly inside one cell
+    (a chart set in a table cell), each when there are at least
+    TABLE_SIDE_FIGURE_MIN_DRAWINGS and one has a curve or a sloped line
+    (shaded cells are no figure). A table's own rules lie on its cell
+    edges (or its border, within FRAME_MATCH_TOLERANCE), so they count for
+    neither."""
+    groups: dict[tuple, list[dict]] = {}
+    for d in members:
+        r = [d["rect"].x0, d["rect"].y0, d["rect"].x1, d["rect"].y1]
+        tol = furniture_lib.FRAME_MATCH_TOLERANCE  # a border rule lies on or just outside the table bbox
+        touching = [
+            t for t in tables
+            if r[0] <= t["bbox"][2] + tol and r[2] >= t["bbox"][0] - tol
+            and r[1] <= t["bbox"][3] + tol and r[3] >= t["bbox"][1] - tol
+        ]
+        if not touching:
+            groups.setdefault((), []).append(d)
+            continue
+        cell = next(
+            (c for t in touching for c in t.get("cells", []) if c and c[0] < r[0] and c[1] < r[1] and r[2] < c[2] and r[3] < c[3]),
+            None,
+        )
+        if cell is not None:
+            groups.setdefault(tuple(cell), []).append(d)
+    return [
+        _union_bbox([[d["rect"].x0, d["rect"].y0, d["rect"].x1, d["rect"].y1] for d in group])
+        for group in groups.values()
+        if len(group) >= TABLE_SIDE_FIGURE_MIN_DRAWINGS and any(_is_sloped_or_curved(d) for d in group)
+    ]
+
+
+def _is_sloped_or_curved(drawing: dict) -> bool:
+    """`drawing` has a curve or a sloped line (a data series, a connector):
+    a table's fills and rules have neither."""
+    for item in drawing.get("items", []):
+        if item[0] == "c":
+            return True
+        if item[0] == "l" and abs(item[2].x - item[1].x) > 1 and abs(item[2].y - item[1].y) > 1:
+            return True
+    return False
+
+
 def _drawings_in_cluster(cluster_rect, drawings: list[dict]) -> list[dict]:
     """The drawings whose own rect lies inside `cluster_rect` (1pt slack):
     `cluster_drawings()` returns only the cluster rects, not which drawings
@@ -1099,6 +1149,9 @@ def detect_figure_regions_with_exclusions(
             # and (R16) the cluster is not page-sized.
             if page_sized or not all(is_grid_table(t, members) for t in overlapping):
                 excluded_regions.append({"bbox": bbox, "reason": "table_overlap"})
+                # A drawing beside the table, or inside one of its cells,
+                # is still a figure of its own.
+                regions.extend({"bbox": padded(part)} for part in _figures_beside_tables(members or [], overlapping))
                 return
             for t in overlapping:
                 excluded_regions.append(

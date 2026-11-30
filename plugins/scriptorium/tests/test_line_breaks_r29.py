@@ -296,6 +296,25 @@ class TestSplitParagraphBlocks:
             "Transients are measured when opening or closing switch S1, and when switching S2 between its different states.",
         ]
 
+    def test_double_spaced_lines_join(self):
+        # Each line a block of its own, 11 pt high, 6 pt apart (0.55 of a
+        # line height); a gap of 14 pt (1.3) ends the paragraph.
+        rows = [
+            (100.0, 512.0, "The beds along the south wall are dug over in early spring, and the compost from"),
+            (117.0, 520.0, "the last year is spread on them before the first seeds go into the ground, so that"),
+            (134.0, 300.0, "the young plants find enough food."),
+            (159.0, 420.0, "The herb bed gets sand instead of compost."),
+        ]
+        blocks = []
+        for y0, x1, text in rows:
+            line = _line(46.2, y0, x1, text)
+            blocks.append(({"bbox": list(line["bbox"]), "lines": [line]}, [line]))
+        elements = extract_text.merge_list_and_paragraph_blocks(blocks, 10.0, {}, {}, [46.2], right_edge=530.5)
+        assert [e["text"] for e in elements] == [
+            " ".join(text for _y, _x, text in rows[:3]),
+            "The herb bed gets sand instead of compost.",
+        ]
+
     def test_wrap_before_a_long_word_joins(self):
         # p76: the line fills 83 % of the width; "component/system," did
         # not fit on it.

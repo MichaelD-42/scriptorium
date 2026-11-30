@@ -137,3 +137,56 @@ def test_heading_sizes_a_rounding_error_apart_share_a_level():
         line = blocks[0]["lines"][0]
         levels.add(extract_text.classify_heading_level(line["text"], True, line["max_size"], 12.0, {}, ranks, single_line=True))
     assert levels == {1}
+
+
+def test_numbered_plain_headings_without_a_toc_take_their_depth(tmp_project):
+    """No TOC; the headings are only a little larger than the body and not
+    bold. The number and its title are two spans on one row, and a small
+    reference line shares their block."""
+    d = fitz.open()
+    page = d.new_page()
+    page.insert_text((71, 80), "1", fontsize=14, fontname="hebo")
+    page.insert_text((107, 80), "Garden beds", fontsize=14, fontname="hebo")
+    page.insert_text((71, 110), "Every bed is dug in spring and covered in autumn.", fontsize=10)
+    page.insert_text((71, 140), "1.2.1", fontsize=12)
+    page.insert_text((107, 140), "Soil for the herb bed", fontsize=12)
+    page.insert_text((415, 152), "[REF: GARDEN_0042]", fontsize=9)
+    page.insert_text((71, 180), "Mix sand into the soil before planting the herbs.", fontsize=10)
+    d.save(tmp_project / "input" / "beds.pdf")
+    for script, args in (
+        ("pdf-triage/scripts/triage.py", ()),
+        ("extract-text/scripts/extract_text.py", ("--pages", "1", "--body-size", "10")),
+    ):
+        result = run_script(script, "--doc", "beds", *args, cwd=tmp_project)
+        assert result.returncode == 0, result.stderr
+    elements = json.loads(paths.shard_path("beds", 1, "text").read_text())["elements"]
+    headings = [(e["text"], e["level"]) for e in elements if e["type"] == "heading"]
+    assert headings == [("1 Garden beds", 1), ("1.2.1 Soil for the herb bed", 3)]
+    assert any(e["type"] == "paragraph" and e["text"] == "[REF: GARDEN_0042]" for e in elements)
+
+
+def test_deeper_numbered_headings_at_body_size_follow_a_found_heading(tmp_project):
+    """No TOC. "1.2.1" is a little larger than the body; "1.2.1.1" below it
+    is set like the body, on the next page. A deeper number without a found
+    ancestor, and one that is a sentence, stay paragraphs."""
+    d = fitz.open()
+    page = d.new_page()
+    page.insert_text((71, 80), "1.2.1", fontsize=12)
+    page.insert_text((107, 80), "Soil for the herb bed", fontsize=12)
+    page.insert_text((71, 110), "Mix sand into the soil before planting the herbs.", fontsize=10)
+    page = d.new_page()
+    page.insert_text((71, 80), "1.2.1.1 Seeds and cuttings", fontsize=10)
+    page.insert_text((71, 110), "Sow the seeds thinly and keep them moist.", fontsize=10)
+    page.insert_text((71, 140), "1.2.1.2 Water the seedlings every morning.", fontsize=10)
+    page.insert_text((71, 170), "7.3.2.1 Tools on loan", fontsize=10)
+    d.save(tmp_project / "input" / "beds.pdf")
+    for script, args in (
+        ("pdf-triage/scripts/triage.py", ()),
+        ("extract-text/scripts/extract_text.py", ("--pages", "2", "--body-size", "10")),
+    ):
+        result = run_script(script, "--doc", "beds", *args, cwd=tmp_project)
+        assert result.returncode == 0, result.stderr
+    elements = json.loads(paths.shard_path("beds", 2, "text").read_text())["elements"]
+    assert [(e["text"], e["level"]) for e in elements if e["type"] == "heading"] == [("1.2.1.1 Seeds and cuttings", 4)]
+    paragraphs = {e["text"] for e in elements if e["type"] == "paragraph"}
+    assert {"1.2.1.2 Water the seedlings every morning.", "7.3.2.1 Tools on loan"} <= paragraphs

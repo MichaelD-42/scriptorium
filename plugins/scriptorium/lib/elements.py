@@ -72,6 +72,128 @@ def starts_like_caption(text: str) -> bool:
 # extract-text removes furniture lines while it extracts; OCR and a vision
 # transcription see the whole page image, title block included.
 UNFILTERED_BODY_TIERS = ("ocr", "vision")
+
+# Text columns side by side (a German column beside its English one): each
+# lies in one half of the page's text width, and the gap between them is at
+# most this share of that width (a label column far left of its values is
+# no column pair).
+COLUMN_GAP_MAX_FRACTION = 0.1
+COLUMN_Y_TOLERANCE = 2.0  # pt
+
+
+# A bitmap whose OCR words (`figure_text`, at least TABLE_PICTURE_MIN_WORDS)
+# and a table's words cover each other at least this well is a picture of
+# that table: a vision body transcribes it as the table.
+TABLE_PICTURE_MIN_MATCH = 0.9
+TABLE_PICTURE_MIN_WORDS = 4
+WORD_RE = re.compile(r"\w+")
+
+
+def drop_table_pictures(elements: list[dict]) -> tuple[list[dict], int]:
+    """`elements` without the bitmap images that picture a table already
+    on the page (TABLE_PICTURE_MIN_MATCH), and how many were dropped."""
+
+    def cover(words: list[str], other: set[str]) -> float:
+        return sum(w in other for w in words) / len(words) if words else 0.0
+
+    tables = [
+        WORD_RE.findall(" ".join(cell for row in e.get("rows", []) for cell in row).lower())
+        for e in elements if e["type"] == "table"
+    ]
+    kept = []
+    for e in elements:
+        words = WORD_RE.findall((e.get("figure_text") or "").lower()) if e.get("kind") == "bitmap" else []
+        if len(words) >= TABLE_PICTURE_MIN_WORDS and any(
+            cover(words, set(t)) >= TABLE_PICTURE_MIN_MATCH and cover(t, set(words)) >= TABLE_PICTURE_MIN_MATCH
+            for t in tables
+        ):
+            continue
+        kept.append(e)
+    return kept, len(elements) - len(kept)
+
+
+def column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=None) -> list:
+    """`items` in reading order as runs: a band of side-by-side text
+    columns is `("band", left, right)`, any other item `("item", [item])`;
+    None when there is no band.
+
+    Only a page with two items side by side, COLUMN_GAP_MAX_FRACTION apart
+    (a label far left of its value is no column), has bands. A band is a
+    run of y-sorted items that each lie in one half of the text width, each
+    with an item of the other half beside it (overlapping in y), inside the
+    band's height, or one `continues(item, last)` accepts after the band's
+    last item on its side (a longer German list). Its left and right items
+    are each in y order. An item across the middle, or alone on its row (a
+    heading over both columns), ends the band."""
+    boxes = [bbox_of(e) for e in items]
+    known = [b for b in boxes if b]
+    if len(known) < 2:
+        return None
+    left, right = min(b[0] for b in known), max(b[2] for b in known)
+    mid, gap = (left + right) / 2, COLUMN_GAP_MAX_FRACTION * (right - left)
+
+    def side(b):
+        if b and b[0] < mid and b[2] <= mid + gap:
+            return "L"
+        if b and b[0] >= mid - gap and b[2] > mid:
+            return "R"
+        return None
+
+    def beside(a, b, close=False):
+        sa, sb = side(a), side(b)
+        if not sa or not sb or sa == sb:
+            return False
+        lb, rb = (a, b) if sa == "L" else (b, a)
+        return (
+            (not close or rb[0] - lb[2] <= gap)
+            and a[1] < b[3] - COLUMN_Y_TOLERANCE and b[1] < a[3] - COLUMN_Y_TOLERANCE
+        )
+
+    order = sorted(range(len(items)), key=lambda i: boxes[i][1] if boxes[i] else 0)
+    if not any(beside(boxes[i], boxes[j], close=True) for i in order for j in order if i != j):
+        return None
+    paired = {i for i in order if any(beside(boxes[i], boxes[j]) for j in order if j != i)}
+    runs, band, bottom = [], [], None
+
+    def flush():
+        if band:
+            runs.append((
+                "band",
+                [items[i] for i in band if side(boxes[i]) == "L"],
+                [items[i] for i in band if side(boxes[i]) == "R"],
+            ))
+            band.clear()
+
+    def continues_band(i):
+        same_side = [j for j in band if side(boxes[j]) == side(boxes[i])]
+        return continues is not None and same_side and continues(items[i], items[same_side[-1]])
+
+    for i in order:
+        b = boxes[i]
+        if i in paired or (band and side(b) and (b[1] < bottom or continues_band(i))):
+            band.append(i)
+            bottom = max(bottom or b[3], b[3])
+        else:
+            flush()
+            bottom = None
+            runs.append(("item", [items[i]]))
+    flush()
+    return runs
+
+
+def _same_list(item: dict, last: dict) -> bool:
+    return item.get("type") == "list_item" and last.get("type") == "list_item"
+
+
+def order_column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=_same_list) -> list:
+    """`items` read column by column where text columns stand side by side
+    (`column_bands`; by default a list item continues its side's list): a
+    band's left items, then its right ones. Without any band, `items` come
+    back unchanged."""
+    runs = column_bands(items, bbox_of, continues)
+    if runs is None:
+        return items
+    return [item for run in runs for part in run[1:] for item in part]
 FURNITURE_TEXT_TYPES = ("heading", "paragraph", "list_item")
 
 
@@ -168,6 +290,8 @@ def merge_shards(
             # An ocr paragraph has no bbox, only its `top` (ocr.py).
             # shortcut: a vision body has neither, so its figures trail its text; upgrade if graders tag wrong_reading_order on vision pages.
             combined.sort(key=lambda e: e["bbox"][1] if "bbox" in e else e.get("top", 0))
+            combined = order_column_bands(combined)
+            combined, table_pictures = drop_table_pictures(combined)
             pages[n] = {
                 "page_number": n,
                 "tier": body_tier,
@@ -176,6 +300,8 @@ def merge_shards(
             }
             if furniture_removed:
                 pages[n]["furniture_lines_removed"] = furniture_removed
+            if table_pictures:
+                pages[n]["table_pictures_removed"] = table_pictures
         else:
             pages[n] = {"page_number": n, "tier": "text", "elements": image_elements, **image_extra}
 

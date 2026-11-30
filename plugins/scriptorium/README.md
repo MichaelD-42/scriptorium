@@ -19,6 +19,31 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.6
+
+Bilingual pages, numbered headings without a TOC, figures by tables.
+
+- **German beside English**: where a German column stands beside its
+  English translation, each column is read whole, German first. The two
+  were read row by row before, so the languages alternated item by item.
+  A block in one language no longer continues into the other column, a
+  bullet keeps a wrapped line that PyMuPDF set in a block of its own or on
+  its own row, and a margin icon that decodes to nothing makes no empty
+  paragraph.
+- **Numbered headings without a TOC**: a plain numbered heading on one
+  row, a little larger than the body, is a heading at its number's depth.
+  A deeper one set like the body ("2.4.1.3 Title" under a found "2.4.1")
+  is one too.
+- **Double-spaced paragraphs**: a line half a line height below the one
+  before is a wrapped line, so a double-spaced paragraph whose lines are
+  separate blocks stays one paragraph.
+- **Figure next to a table**: a figure whose drawings touch a table below
+  it, or a chart set in a table cell, is a figure again; the cell keeps
+  only its own text.
+- **Table pictured twice**: a bitmap of a table that the page's body
+  already holds as a table (a vision page transcribes it) is dropped at
+  merge.
+
 ## 0.8.5
 
 Table headers.

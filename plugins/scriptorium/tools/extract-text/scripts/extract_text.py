@@ -14,6 +14,7 @@ import elements as elements_lib  # noqa: E402
 import figures as figures_lib  # noqa: E402
 import fonts  # noqa: E402
 import furniture as furniture_lib  # noqa: E402
+import languages as languages_lib  # noqa: E402
 import glyphs  # noqa: E402
 import paths  # noqa: E402
 import toc as toc_lib  # noqa: E402
@@ -198,7 +199,8 @@ def build_block_element(
 
     level = classify_heading_level(
         text, is_bold_block, max_size, body_size, toc_lookup, heading_size_ranks, is_accent_block,
-        single_line=len(kept_lines) == 1,
+        # The PyMuPDF lines of one visual row ("2.1.3" then its title) are one line.
+        single_line=all(_same_visual_line(line["bbox"], first_line["bbox"]) for line in kept_lines[1:]),
     )
     if level:
         return {"type": "heading", "level": level, "text": text, "bbox": bbox}
@@ -598,6 +600,12 @@ def parse_block_list_items(
             continue
 
         line = kept_lines[i]
+        # A second PyMuPDF line on the item's own row is more of that row.
+        if open_item is not None and _same_visual_line(line["bbox"], kept_lines[i - 1]["bbox"]):
+            open_item["text"] = elements_lib.join_text(open_item["text"], line["text"])
+            open_item["bbox"] = _union_bbox(open_item["bbox"], line["bbox"])
+            i += 1
+            continue
         # An inline item has no text x of its own; a first wrapped line a
         # little right of the marker is its hanging indent and gives it.
         indent = line["bbox"][0] - hanging_from if hanging_from is not None else 0.0
@@ -856,8 +864,9 @@ def split_hard_breaks(lines: list[dict], right_edge: float | None) -> list[list[
 # Follow-up R29: PyMuPDF can put each line of one paragraph in a block of
 # its own (golden run p71: 3.8 pt between those lines, 14.2 pt between
 # paragraphs, line height 11.2 pt). A gap of at most this fraction of a line
-# height is a line gap, not a paragraph gap.
-SPLIT_BLOCK_MAX_GAP_FRACTION = 0.5
+# height is a line gap, not a paragraph gap. A double-spaced line sits about
+# half a line height below the one before it, a little more or less.
+SPLIT_BLOCK_MAX_GAP_FRACTION = 0.6
 # The line before must also fill at least this fraction of the width from
 # its x to the page's right edge. On a page that is mostly table, the right
 # edge comes from a few short lines (golden run p91: "1)Broadcast",
@@ -889,13 +898,29 @@ def continues_paragraph(last: dict, first: dict, right_edge: float | None) -> bo
     return not is_hard_break(last, first, right_edge, right_edge, max(right_edge - last["bbox"][0], 1.0))
 
 
+def order_column_blocks(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict]]]:
+    """`blocks_and_lines` read column by column where text columns stand
+    side by side (`elements_lib.column_bands`); every block of a band
+    records its column's text right edge as `column_right`."""
+    runs = elements_lib.column_bands(blocks_and_lines, lambda bl: compute_kept_bbox(*bl))
+    if runs is None:
+        return blocks_and_lines
+    for kind, *parts in runs:
+        for part in parts if kind == "band" else []:
+            right = max(line["bbox"][2] for _block, lines in part for line in lines)
+            for block, _lines in part:
+                block["column_right"] = right
+    return [bl for _kind, *parts in runs for part in parts for bl in part]
+
+
 def order_text_columns(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict]]]:
     """Follow-up R30: two multi-line blocks that start on one line side by
-    side are text columns. The left one moves right before the right one,
-    so it is read first; it records the right one as `next_column`; and
-    both record `column_right`, their own text right edge, which R28's
-    breaks use instead of the page's (against the page edge, every line of
-    a narrow column ends early)."""
+    side are text columns. Both record `column_right`, their own text right
+    edge, which R28's breaks use instead of the page's (against the page
+    edge, every line of a narrow column ends early). Unless the two are in
+    two languages (a translation beside its source), the left one also
+    moves right before the right one, so it is read first, and records the
+    right one as `next_column`."""
     out = list(blocks_and_lines)
     for block, lines in blocks_and_lines:
         right = next(
@@ -910,14 +935,41 @@ def order_text_columns(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list[
         if right is None:
             continue
         right_block, right_lines = right
-        block["next_column"] = right_block
         block["column_right"] = max(line["bbox"][2] for line in lines)
         right_block["column_right"] = max(line["bbox"][2] for line in right_lines)
+        if _other_language(lines, right_lines):
+            continue
+        block["next_column"] = right_block
         left_i = next(i for i, (b, _) in enumerate(out) if b is block)
         right_i = next(i for i, (b, _) in enumerate(out) if b is right_block)
         if left_i > right_i:
             out.insert(right_i, out.pop(left_i))
     return out
+
+
+# A block at most this many body sizes below an unfinished list item (or
+# overlapping it by as much, line boxes being taller than the line pitch),
+# and right of its marker, holds the item's wrapped lines.
+ITEM_WRAP_MAX_GAP_RATIO = 0.5
+
+
+def _wraps_open_item(item: dict, elements: list[dict], kept_lines: list[dict], body_size: float) -> bool:
+    """`kept_lines` (a block of its own) continue `item`, the last element:
+    the item ends mid-sentence, and the block starts right below it, right
+    of its marker."""
+    first = kept_lines[0]["bbox"]
+    return (
+        bool(elements) and elements[-1] is item and not _ends_sentence(item["text"])
+        and first[0] > item["bbox"][0] + LIST_MARKER_X_TOLERANCE
+        and abs(first[1] - item["bbox"][3]) <= ITEM_WRAP_MAX_GAP_RATIO * body_size
+    )
+
+
+def _other_language(lines: list[dict], other: list[dict]) -> bool:
+    """`other` is written in another language than `lines`: the English
+    column beside a German one, not the German text's next column."""
+    a, b = (languages_lib.main_language(join_line_texts(ls)) for ls in (lines, other))
+    return a is not None and b is not None and a != b
 
 
 def _fills_column(last: dict, first: dict, column_right: float | None) -> bool:
@@ -1154,7 +1206,7 @@ def merge_list_and_paragraph_blocks(
         edge = block.get("column_right", right_edge)
         prev_block = blocks_and_lines[i - 1][0] if i else {}
         next_column = prev_block.get("next_column") is block
-        join_edge = prev_block.get("column_right") if next_column else right_edge
+        join_edge = prev_block.get("column_right", right_edge)
 
         chapter = chapter_heading(blocks_and_lines, i, toc_lookup)
         if chapter is not None:
@@ -1261,8 +1313,10 @@ def merge_list_and_paragraph_blocks(
             element is not None
             and element["type"] == "paragraph"
             and open_item is not None
-            and open_item_text_x is not None
-            and abs(block["bbox"][0] - open_item_text_x) <= LIST_MARKER_X_TOLERANCE
+            and (
+                (open_item_text_x is not None and abs(block["bbox"][0] - open_item_text_x) <= LIST_MARKER_X_TOLERANCE)
+                or _wraps_open_item(open_item, elements, kept_lines, body_size)
+            )
         ):
             open_item["text"] = elements_lib.join_text(open_item["text"], element["text"])
             open_item["bbox"] = _union_bbox(open_item["bbox"], element["bbox"])
@@ -1338,7 +1392,8 @@ HEADING_SIZE_DECIMALS = 1
 
 
 def document_heading_size_ranks(
-    fitz_doc, body_size: float, furniture_masked: set[str], furniture: dict | None = None
+    fitz_doc, body_size: float, furniture_masked: set[str], furniture: dict | None = None,
+    heading_numbers: set[str] | None = None,
 ) -> dict[float, int]:
     """Fallback-path (no TOC) heading-level ranking: every DISTINCT font
     size used by a fallback-candidate bold block anywhere in the document
@@ -1384,6 +1439,11 @@ def document_heading_size_ranks(
                 is_bold_block = all(line["bold"] for line in lines)
                 if is_fallback_heading_candidate(text, is_bold_block, max_size, body_size):
                     sizes.add(round(max_size, HEADING_SIZE_DECIMALS))
+                elif heading_numbers is not None and plain_numbered_heading_level(
+                    text, max_size, body_size, all(_same_visual_line(line["bbox"], lines[0]["bbox"]) for line in lines[1:])
+                ):
+                    # Collected for `promote_deep_numbered_headings`.
+                    heading_numbers.add(toc_lib.section_number(text).rstrip("."))
     ranked = sorted(sizes, reverse=True)
     return {size: min(i + 1, FALLBACK_MAX_LEVELS) for i, size in enumerate(ranked)}
 
@@ -1410,8 +1470,9 @@ def classify_heading_level(
     sub-heading, see `is_sub_heading_candidate`).
 
     Fallback: only reached when this document has zero TOC entries (no
-    printed TOC, no outline) -- rank-by-distinct-bold-size instead, gated by
-    `is_fallback_heading_candidate`."""
+    printed TOC, no outline) -- rank-by-distinct-bold-size, gated by
+    `is_fallback_heading_candidate`. A plain numbered heading on one row,
+    larger than the body but no candidate, takes its number's dot depth."""
     if toc_lookup:
         level = toc_lookup.get(toc_lib.normalize_toc_text(text))
         if level is None and single_line:
@@ -1419,6 +1480,8 @@ def classify_heading_level(
         return level
     if is_fallback_heading_candidate(text, is_bold_block, max_size, body_size):
         return heading_size_ranks.get(round(max_size, HEADING_SIZE_DECIMALS))
+    if level := plain_numbered_heading_level(text, max_size, body_size, single_line):
+        return level
     if is_accent_block and is_accent_heading(text, max_size, body_size):
         # Follow-up R32: one level below the smallest size-ranked heading.
         return min(max(heading_size_ranks.values(), default=0) + 1, FALLBACK_MAX_LEVELS)
@@ -1447,6 +1510,39 @@ def _is_heading_shaped(text: str) -> bool:
         and not _ends_sentence(text)
         and non_glyph_char_count(text) >= FALLBACK_NON_GLYPH_MIN_CHARS
     )
+
+
+def plain_numbered_heading_level(text: str, max_size: float, body_size: float, single_line: bool) -> int | None:
+    """No TOC: a plain numbered heading on one row, a little larger than
+    the body, is a heading at its number's dot depth."""
+    number = toc_lib.section_number(text) if single_line and max_size > body_size else None
+    if number and _is_heading_shaped(text):
+        return min(toc_lib._level_from_number(number), FALLBACK_MAX_LEVELS)
+    return None
+
+
+# A paragraph at most this many body sizes high is one row.
+ONE_ROW_MAX_HEIGHT_RATIO = 1.8
+
+
+def promote_deep_numbered_headings(elements: list[dict], heading_numbers: set[str], body_size: float) -> None:
+    """No TOC: a one-row, heading-shaped paragraph numbered deeper than
+    every heading `plain_numbered_heading_level` found, below one of them
+    ("2.4.1.3 Title" under "2.4.1"), is a heading at its dot depth, even at
+    body size."""
+    if not heading_numbers or body_size <= 0:
+        return
+    deepest = max(len(n.split(".")) for n in heading_numbers)
+    for el in elements:
+        if el["type"] != "paragraph" or el["bbox"][3] - el["bbox"][1] > ONE_ROW_MAX_HEIGHT_RATIO * body_size:
+            continue
+        number = toc_lib.section_number(el["text"])
+        parts = number.rstrip(".").split(".") if number else []
+        if (
+            len(parts) > deepest and _is_heading_shaped(el["text"])
+            and any(".".join(parts[:k]) in heading_numbers for k in range(1, len(parts)))
+        ):
+            el.update(type="heading", level=min(len(parts), FALLBACK_MAX_LEVELS))
 
 
 def toc_deep_heading_level(text: str, max_size: float, body_size: float, toc_lookup: dict[str, int]) -> int | None:
@@ -1613,10 +1709,13 @@ def main() -> None:
     # there's no TOC to drive classification instead -- skip the extra
     # whole-document scan otherwise.
     heading_size_ranks: dict[float, int] = {}
+    heading_numbers: set[str] = set()
     ranking_body_size = args.body_size or 0.0
     if not toc_lookup:
         ranking_body_size = args.body_size if args.body_size else fonts.document_body_size(fitz_doc)
-        heading_size_ranks = document_heading_size_ranks(fitz_doc, ranking_body_size, furniture_masked, furniture)
+        heading_size_ranks = document_heading_size_ranks(
+            fitz_doc, ranking_body_size, furniture_masked, furniture, heading_numbers
+        )
 
     # Task A4b: list-marker x-position levels are document-wide too, for the
     # same cross-batch-consistency reason as heading_size_ranks above --
@@ -1653,13 +1752,11 @@ def main() -> None:
         # Follow-up R31: a bitmap panel's text is its figure's, not a cell's.
         # A layout table (triage's `layout_table` quirk) is no table: its
         # lines stay body text, so its headings and paragraphs are found.
+        panels = figures_lib.bitmap_panels(page)
+        table_rect = furniture_lib.page_table_rect(furniture, page.rect.width, page_height)
         tables = [
             {"bbox": t["bbox"], "rows": t["rows"], "cells": t["cells"]}
-            for t in figures_lib.page_tables(
-                pdf_path, page_number, frame_tables,
-                furniture_lib.page_table_rect(furniture, page.rect.width, page_height),
-                exclude_regions=figures_lib.bitmap_panels(page),
-            )
+            for t in figures_lib.page_tables(pdf_path, page_number, frame_tables, table_rect, exclude_regions=panels)
             if not figures_lib.is_layout_table(t)
         ]
         tables = [t for t in tables if not is_furniture_table(t, text_blocks, furniture_masked, page_height, band_rect)]
@@ -1682,6 +1779,22 @@ def main() -> None:
             t for t in tables
             if not any(figures_lib._inside(t["bbox"], r["bbox"], figures_lib.PANEL_TOLERANCE) for r in figure_regions)
         ]
+        # A figure set in a table cell keeps its labels: the cell holds only
+        # the rest of its text, and a row left empty is dropped.
+        in_tables = [
+            r["bbox"] for r in figure_regions
+            if any(figures_lib._inside(r["bbox"], t["bbox"], figures_lib.REGION_PADDING) for t in tables)
+        ]
+        if in_tables:
+            reread = {
+                tuple(t["bbox"]): t["rows"]
+                for t in figures_lib.page_tables(
+                    pdf_path, page_number, frame_tables, table_rect, exclude_regions=panels + in_tables
+                )
+            }
+            for t in tables:
+                rows = reread.get(tuple(t["bbox"]), t["rows"])
+                t["rows"] = [row for row in rows if any(cell.strip() for cell in row)] or rows
 
         # Task A6: caption lines -- one find_caption_line() search per
         # image bbox on the page (every vector region above, plus every
@@ -1726,6 +1839,9 @@ def main() -> None:
 
         # Follow-up R28: the page's text right edge, for explicit line breaks.
         right_edge = max((line["bbox"][2] for _block, lines in filtered_blocks for line in lines), default=None)
+        # Side-by-side columns (German beside English) are read column by
+        # column, each block's lines measured against its column's right edge.
+        filtered_blocks = order_column_blocks(filtered_blocks)
         page_elements = merge_list_and_paragraph_blocks(
             order_text_columns(filtered_blocks), body_size, toc_lookup, heading_size_ranks, list_level_lookup, right_edge,
         )
@@ -1738,7 +1854,14 @@ def main() -> None:
         for table in tables:
             page_elements.append({"type": "table", "rows": table["rows"], "bbox": list(table["bbox"])})
 
+        # An icon font's glyph decodes to nothing: no paragraph of its own.
+        page_elements = [
+            e for e in page_elements
+            if e["type"] != "paragraph" or any(ch.isprintable() and not ch.isspace() for ch in e["text"])
+        ]
         page_elements.sort(key=lambda e: e["bbox"][1])
+        page_elements = elements_lib.order_column_bands(page_elements)
+        promote_deep_numbered_headings(page_elements, heading_numbers, ranking_body_size)
         # The heading in force at the top of the page: the last TOC entry
         # on an earlier page.
         resolve_sub_heading_levels(

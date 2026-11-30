@@ -64,7 +64,11 @@ Handles both image kinds a PDF can contain:
     Overlapping tables that together cover less than 15% of the cluster
     do not exclude it either: they are part of a large drawing (a legend,
     labels on background boxes), recorded as `table_in_figure`, and
-    `extract-text` emits no table for them; or
+    `extract-text` emits no table for them. A cluster excluded as
+    `table_overlap` still yields a figure for its drawings that touch no
+    table (a diagram right above one), and for those inside one cell (a
+    chart set in a table), each when there are at least 5 and one has a
+    curve or a sloped line (shaded cells are no figure); or
   - it's too small to be more than a stray line (under 1% of the page),
     unless its drawings hold 20 or more curves and no text line lies
     inside it: hand-drawn strokes such as a signature.

@@ -69,7 +69,11 @@ document.
     one-line block in an accent colour and a heavy weight (bold, or a
     font named Medium/Md/SemiBold/...) at body size or larger, at most 10
     words and not ending a sentence, is a heading one level below the
-    smallest size-ranked level (a coloured subheading).
+    smallest size-ranked level (a coloured subheading). A one-row block
+    with a section number, a little larger than the body but no
+    candidate, is a heading at its number's dot depth; a one-row,
+    heading-shaped paragraph numbered deeper than all of those, under one
+    of them, is a heading at its depth even at body size.
 - Follow-up R31: characters on a bitmap panel are left out of table cell
   text, so a layout table's screenshot cell does not repeat the
   screenshot's text.
@@ -212,7 +216,16 @@ document.
 - Two multi-line blocks that start on one line side by side are text
   columns (follow-up R30): the left one is read first, each wraps at its
   own right edge, and a left column that ends mid-sentence continues into
-  the right one as one paragraph.
+  the right one as one paragraph. Not when the two are in different
+  languages (`lib/languages.py`): a translation beside its source.
+- Where text columns stand side by side through a band of the page (a
+  German column beside its English one), the band is read column by
+  column, left first (`lib/elements.py`'s `column_bands`), and every block
+  in it wraps at its column's right edge. A heading alone on its row ends
+  the band.
+- A figure inside a table cell (a chart set in a layout table) keeps its
+  labels: the table is read again without them, and a row left empty is
+  dropped.
 - A table that lies inside a figure region (a screenshot's text layer read
   as a grid) is dropped (follow-up R31); its text is the figure's
   `figure_text`.

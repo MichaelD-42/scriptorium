@@ -26,6 +26,11 @@ The one place all three extraction tiers converge. Three scripts:
    element that is empty afterwards is dropped. The page records the count
    as `furniture_lines_removed` (absent when zero). `text` bodies are not
    touched.
+   Each page's elements are then read column by column where text columns
+   stand side by side (`order_column_bands`), and a bitmap image whose OCR
+   text and a table on the page match each other at least 90% both ways
+   is dropped as a picture of that table (counted as
+   `table_pictures_removed`).
    This rule is not the one `extract-text` uses, on purpose. `extract-text`
    removes a line only when its block lies in the band and the line matches
    any pattern; it has the exact text-layer geometry, so it can be strict.

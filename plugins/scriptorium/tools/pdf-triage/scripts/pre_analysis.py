@@ -9,7 +9,6 @@ here and a measure in the script that handles it.
 """
 
 import importlib.util
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -17,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import figures as figures_lib  # noqa: E402
 import furniture as furniture_lib  # noqa: E402
+import languages as languages_lib  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "extract_text_for_triage",
@@ -28,21 +28,6 @@ _spec = importlib.util.spec_from_file_location(
 extract_text = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(extract_text)
 
-# Common function words per tesseract language; a word two languages share
-# ("de", "la") is dropped below, so a hit names one language.
-_STOPWORDS = {
-    "deu": "und der die das nicht mit für auf ist wird sie den von zu ein eine dem des bei oder auch",
-    "eng": "the and of to is for with that this are on be from by it as an or not",
-    "fra": "le les et des est pour dans une que sur avec pas du au ce qui sont",
-    "spa": "el los las y que en para con una por es del se al lo como",
-    "ita": "il che di e per con una non sono della gli nel alla dei",
-    "nld": "het een en van is dat met voor niet op zijn ook aan bij of",
-}
-_counts = Counter(w for words in _STOPWORDS.values() for w in words.split())
-STOPWORDS = {
-    lang: {w for w in words.split() if _counts[w] == 1}
-    for lang, words in _STOPWORDS.items()
-}
 # A language counts when it has this share of all stopword hits, and enough
 # hits to be more than a quoted name or a stray English word.
 LANGUAGE_MIN_SHARE = 0.15
@@ -61,10 +46,7 @@ def text_languages(document) -> list[str]:
     """Tesseract codes of the languages the text layer is written in."""
     hits = Counter()
     for page in document:
-        for word in re.findall(r"[^\W\d_]+", page.get_text().lower()):
-            for lang, words in STOPWORDS.items():
-                if word in words:
-                    hits[lang] += 1
+        hits += languages_lib.stopword_hits(page.get_text())
     total = sum(hits.values())
     return sorted(
         lang
