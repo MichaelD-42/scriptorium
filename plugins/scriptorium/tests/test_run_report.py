@@ -235,6 +235,7 @@ class TestToolVersions:
     def test_versions_list_the_plugin_and_its_tools(self, tmp_project, monkeypatch):
         plugin = json.loads((report_py.PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text())
         monkeypatch.setattr(report_py.tesseract_lib, "find_tesseract", lambda: None)
+        monkeypatch.setattr(report_py.office, "find_soffice", lambda: None)
         monkeypatch.setattr(report_py.shutil, "which", lambda name: None)
         versions = dict(report_py.tool_versions())
         assert versions["scriptorium"] == plugin["version"]
