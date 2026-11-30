@@ -541,28 +541,45 @@ def _plumber_doc(pdf_path: Path):
 OPEN_EDGE_TOLERANCE = 1.0  # pt
 
 
+# A horizontal edge at most this long on a rule's end is its corner piece,
+# not a rule that closes a cell.
+CORNER_PIECE_MAX_LENGTH = 2.0  # pt
+
+
 def _end_is_open(h_edges: list[dict], x: float, y: float) -> bool:
     """True when no horizontal edge touches the point (`x`, `y`): a
     vertical rule's end there closes no cell."""
     return not any(
         abs(e["top"] - y) <= OPEN_EDGE_TOLERANCE
+        and e["x1"] - e["x0"] > CORNER_PIECE_MAX_LENGTH
         and e["x0"] - OPEN_EDGE_TOLERANCE <= x <= e["x1"] + OPEN_EDGE_TOLERANCE
         for e in h_edges
     )
 
 
+def _gap_is_covered(h_edges: list[dict], x0: float, x1: float, y: float) -> bool:
+    """True when horizontal edges at `y` cover at least half of `x0`..`x1`."""
+    covered = sum(
+        max(0.0, min(e["x1"], x1) - max(e["x0"], x0)) for e in h_edges if abs(e["top"] - y) <= OPEN_EDGE_TOLERANCE
+    )
+    return covered >= (x1 - x0) / 2
+
+
 def _open_edge_caps(pl_page, crop: list[float] | None = None) -> list[dict]:
     """Follow-up R20: cap rules for a table row left open at the page edge.
 
-    A vertical rule's end is open when no horizontal edge touches it. Where
-    at least two vertical rules have an open top end at one y at or above
-    the page's first word (or an open bottom end at or below its last
-    word), the row between that y and the next rule has no closing edge,
-    and pdfplumber drops it. Each such y gives an explicit horizontal line
-    across just those vertical rules (so it can not cut another table). A
-    box whose sides end on its own top edge has no open end. A y on the
-    crop's own top or bottom edge is the content frame, not a row edge,
-    and gets no cap."""
+    A vertical rule's end is open when no horizontal edge (other than a
+    corner piece) touches it. Take the vertical rules whose top ends lie at
+    one y at or above the page's first word (or whose bottom ends lie at
+    one y at or below its last word). Between two neighbouring such rules,
+    at least one of them open there, with no horizontal edge over the gap,
+    the row has no closing edge and pdfplumber drops or splits it. Each such
+    gap gives an explicit horizontal line across just those two rules (so
+    it can not cut another table): the whole row is open, or only its
+    middle cells, which go on from the previous page. A box whose sides end
+    on its own top edge has no open end, so two closed tables side by side
+    are not joined. A y on the crop's own top or bottom edge is the content
+    frame, not a row edge, and gets no cap."""
     v_edges = [e for e in pl_page.edges if e["orientation"] == "v"]
     h_edges = [e for e in pl_page.edges if e["orientation"] == "h"]
     words = pl_page.extract_words()
@@ -577,18 +594,23 @@ def _open_edge_caps(pl_page, crop: list[float] | None = None) -> list[dict]:
     ):
         groups: dict[int, list[dict]] = {}
         for e in v_edges:
-            if _end_is_open(h_edges, e["x0"], e[key]):
-                groups.setdefault(round(e[key]), []).append(e)
+            groups.setdefault(round(e[key]), []).append(e)
         for y, group in groups.items():
             if len(group) < 2 or not beyond_text(y):
                 continue
             if crop is not None and (abs(y - crop[1]) <= OPEN_EDGE_TOLERANCE or abs(y - crop[3]) <= OPEN_EDGE_TOLERANCE):
                 continue
-            x0, x1 = min(e["x0"] for e in group), max(e["x1"] for e in group)
-            caps.append({
-                "x0": x0, "x1": x1, "top": y, "bottom": y, "width": x1 - x0, "height": 0,
-                "orientation": "h", "object_type": "line",
-            })
+            group.sort(key=lambda e: e["x0"])
+            for left, right in zip(group, group[1:]):
+                if not (_end_is_open(h_edges, left["x0"], left[key]) or _end_is_open(h_edges, right["x0"], right[key])):
+                    continue
+                if _gap_is_covered(h_edges, left["x1"], right["x0"], y):
+                    continue
+                x0, x1 = left["x0"], right["x1"]
+                caps.append({
+                    "x0": x0, "x1": x1, "top": y, "bottom": y, "width": x1 - x0, "height": 0,
+                    "orientation": "h", "object_type": "line",
+                })
     return caps
 
 
@@ -1516,11 +1538,15 @@ def _nearest_caption_line(
 PANEL_MIN_BITMAPS = 2
 PANEL_MAX_PAGE_FRACTION = 0.3
 PANEL_TOLERANCE = 1.0
+# A bitmap thinner than this is a rule or a piece of a cell border, not a
+# picture on a panel: a shaded table row holding such pieces is no panel.
+PANEL_BITMAP_MIN_SIDE = 8.0  # pt
 
 
 def bitmap_panels(page, furniture_xrefs: set[int] | None = None) -> list[list[float]]:
     """Follow-up R31: the bbox of every panel holding PANEL_MIN_BITMAPS
-    bitmaps or more, top-to-bottom."""
+    bitmaps or more (each at least PANEL_BITMAP_MIN_SIDE on both sides),
+    top-to-bottom."""
     page_area = page.rect.width * page.rect.height
     fills = [
         [d["rect"].x0, d["rect"].y0, d["rect"].x1, d["rect"].y1]
@@ -1530,6 +1556,8 @@ def bitmap_panels(page, furniture_xrefs: set[int] | None = None) -> list[list[fl
     ]
     counts: dict[tuple, int] = {}
     for bbox in bitmap_bboxes(page, furniture_xrefs):
+        if min(bbox[2] - bbox[0], bbox[3] - bbox[1]) < PANEL_BITMAP_MIN_SIDE:
+            continue
         holders = [r for r in fills if _inside(bbox, r, PANEL_TOLERANCE)]
         if holders:
             panel = tuple(min(holders, key=lambda r: (r[2] - r[0]) * (r[3] - r[1])))
@@ -1571,6 +1599,15 @@ def furniture_graphics(
     return sorted(graphics, key=lambda g: (g[1], g[0]))
 
 
+# A bitmap this thin or thinner is a drawn rule or a piece of a cell border
+# (a shaded table row), not a picture: it becomes no image element.
+BITMAP_RULE_MAX_SIDE = 5.0  # pt
+
+
+def is_rule_bitmap(bbox: list[float]) -> bool:
+    return min(bbox[2] - bbox[0], bbox[3] - bbox[1]) <= BITMAP_RULE_MAX_SIDE
+
+
 def bitmap_bboxes(
     page, furniture_xrefs: set[int] | None = None, content_rect: list[float] | None = None
 ) -> list[list[float]]:
@@ -1580,7 +1617,8 @@ def bitmap_bboxes(
     extract_images.py's own extract_bitmaps() turns into `image` elements,
     factored out here (bbox only, no image bytes) so extract_text.py can
     compute the same set independently to find + exclude each bitmap's
-    caption line, without waiting on extract_images.py's shard."""
+    caption line, without waiting on extract_images.py's shard. A rule
+    bitmap (`is_rule_bitmap`) is left out."""
     furniture_xrefs = furniture_xrefs or set()
     bboxes = []
     for img in page.get_images(full=True):
@@ -1591,7 +1629,8 @@ def bitmap_bboxes(
             bboxes.append(list(page.get_image_bbox(img)))
         except Exception:
             continue
-    return bboxes + [b["bbox"] for b in unlisted_bitmaps(page, furniture_xrefs, content_rect)]
+    bboxes += [b["bbox"] for b in unlisted_bitmaps(page, furniture_xrefs, content_rect)]
+    return [bbox for bbox in bboxes if not is_rule_bitmap(bbox)]
 
 
 def unlisted_bitmaps(
@@ -1620,14 +1659,25 @@ def unlisted_bitmaps(
     return found
 
 
-def figure_text_for_region(page, region_bbox) -> str | None:
+def figure_text_for_region(
+    page, region_bbox, furniture_masked: set[str] | None = None, band_rect: list[float] | None = None
+) -> str | None:
     """The image element's `figure_text` for one region: its text-layer
     lines, top-to-bottom, newline-joined -- the same verbatim/newline-joined
     convention triage.py's furniture_text uses. `None` if the region has no
     text layer at all (per Task A5's brief: a region with no text layer
     leaves figure_text absent/null, so Task A6 knows to fill it via vision
-    instead)."""
-    lines = region_text_lines(page, region_bbox)
+    instead). A furniture line (its key in `furniture_masked`, inside the
+    furniture band of `band_rect`), such as a running header a region
+    reaches into, is left out."""
+    lines = [
+        line for line in region_text_lines(page, region_bbox)
+        if not (
+            furniture_masked
+            and furniture_lib.furniture_key(line["text"]) in furniture_masked
+            and furniture_lib.in_furniture_band(line["bbox"], page.rect.height, band_rect)
+        )
+    ]
     if not lines:
         return None
     return "\n".join(line["text"] for line in lines)

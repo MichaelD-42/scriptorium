@@ -91,7 +91,7 @@ says which ones this document needed:
 | quirk | detected when | measure |
 |---|---|---|
 | `layout_table` | a table under half filled with a cell of 150+ characters: a grid that arranges prose (`lib/figures.py`'s `is_layout_table`) | `extract-text` reads its text as headings and paragraphs, not as a table |
-| `heading_in_block` | a text block whose first lines are in a heading style (bold, accent, or larger) and whose next line is not: a heading PyMuPDF grouped with its body | `extract-text` splits the heading off when it is one (a TOC entry, or a heading by size) |
+| `heading_in_block` | a text block with a run of lines in a heading style (bold, accent, or larger than the lines next to it) among lines that are not: a heading PyMuPDF grouped with the body above or below it | `extract-text` splits the heading off when it is one (a TOC entry, or a heading by size); a first line that is a TOC entry is split off in any style |
 | `side_margin_text` | a rotated line in the left or right margin band | removed as furniture by `extract-text` and `merge` |
 | `garbled_text_layer` | a page's text layer is mostly unmappable glyphs | the page goes to OCR (its tier) |
 | `text_language` | the text layer's stopwords are not only English (`deu`, `fra`, `spa`, `ita`, `nld`) | the orchestrator adds the languages to `ensure_language.py --extra`, for scans and bitmap labels |
@@ -139,7 +139,10 @@ Also writes `work/<doc-name>/toc.json`:
    leader that ends in whitespace and an integer (`8 TITLE 58`, or `8` with
    its title at the same y) is an entry with that page when the integer is
    at most the document page count and at least the previous entry's page
-   (follow-up R15). A leader is a run of 2 or more dots. The first TOC page needs at least 15
+   (follow-up R15). A part labelled by a capital letter (`A: Title 4`,
+   `C. Title .... 6`) is an entry of level 1, with the label as its
+   `number`. A number that starts an entry has dotted parts of at most 3
+   digits, so a date line (`12.03.2026`) is none. A leader is a run of 2 or more dots. The first TOC page needs at least 15
    dot-leader lines; a page directly after a TOC page also counts when it
    has at least 3 dot-leader lines and its dot-leader plus number-only
    lines are at least 30% of its lines (a short last TOC page).
@@ -155,7 +158,9 @@ no entry (for example a leader line with no section number), and every
 numbered line (a section-number token with a title) that ended up in no
 entry. A line that is furniture (its furniture key is a `line_patterns`
 entry and its y lies in that pattern's y range, such as a title-block
-field shaped like a section number) is left out. It is `[]`
+field shaped like a section number, or a footer `2 of 40` that reads as
+entry `2` with page 40) is left out before the TOC pages are parsed, so
+it gives no entry and sets no page order. It is `[]`
 for the outline path. `grade-output`'s `toc_headings_match` reports it,
 because each such line may be a lost entry whose heading then became a
 paragraph: as a failure when another TOC problem comes with it, else as a
@@ -189,7 +194,13 @@ no printed TOC found.
   - `line_patterns`: text lines whose furniture key repeats in the top or
     bottom furniture band (see `content_rect`) on at least 60% of pages, and on
     at least 2 pages (one line on a one-page document is not furniture) — running
-    headers/footers, doc-number/revision/page-number lines, etc. The key
+    headers/footers, doc-number/revision/page-number lines, etc. Also a
+    line on at least 60% of the pages of one page size, and on at least 3
+    of them (portrait and landscape pages print their footers apart), and
+    a line on at least 2 pages that always lies beyond the header or footer
+    rule: a thin rule across at least the header-box width, at one y in the
+    band on at least 60% of the body pages. That keeps a running header
+    that names the current chapter. The key
     (`lib/furniture.py`'s `furniture_key`, stored in `masked`) removes all
     whitespace and then turns every digit run into one `#`, so the
     letter-spaced footer `1 0 ( 1 2 0 )` and the compact `100(120)` are the
@@ -213,7 +224,9 @@ no printed TOC found.
   - `repeated_drawings` (fix wave B1): every vector drawing, of any size
     and any fill/stroke type (`type`: PyMuPDF's `"s"`, `"f"` or `"fs"`),
     whose rect repeats (within 2pt, same type) on at least 80% of the body
-    pages (every page that is not `role: "toc"`) and on at least 3 pages.
+    pages (every page that is not `role: "toc"`) of its page size, and on
+    at least 3 pages. Each page size counts apart: a logo sits elsewhere on
+    a landscape page.
     The fraction is higher than the 50% of the other lists, so that a
     figure which recurs on some pages of a short document stays a figure.
     This finds a page frame drawn from many separate parts — border lines,

@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
@@ -45,6 +46,10 @@ LINE_PATTERN_MIN_PAGE_FRACTION = 0.60
 # one-page document; assemble.py never renders furniture_text, so a wrong
 # match is lost from the output.
 LINE_PATTERN_MIN_PAGE_COUNT = 2
+# A line on LINE_PATTERN_MIN_PAGE_FRACTION of the pages of one page size is
+# furniture too, when it is on at least this many of them: portrait and
+# landscape pages print their footers at other places.
+LINE_PATTERN_MIN_SIZE_GROUP_PAGES = 3
 FRAME_TABLE_MIN_AREA_FRACTION = 0.60
 FRAME_TABLE_MIN_PAGE_FRACTION = 0.50
 REPEATED_IMAGE_MIN_PAGE_FRACTION = 0.50
@@ -136,13 +141,29 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
     least LINE_PATTERN_MIN_PAGE_FRACTION of pages. `rect_furniture` holds
     `content_rect`, `content_rect_page_size`, `header_limit` and
     `footer_limit`; each page's bands use `furniture_lib.page_band_rect`
-    (re-review 2 I2).
+    (re-review 2 I2). It may also hold `header_rule` and `footer_rule`
+    (`_edge_rules`, page-height fractions): a line that is always above the
+    header rule (below the footer rule) needs only
+    LINE_PATTERN_MIN_PAGE_COUNT pages, so a running header that names the
+    current chapter is furniture too. A line on LINE_PATTERN_MIN_PAGE_FRACTION
+    of the pages of one page size (LINE_PATTERN_MIN_SIZE_GROUP_PAGES or
+    more) is furniture as well.
 
     Returns `(line_patterns, occurrences)` -- `occurrences` maps each kept
     (masked_text, edge) key to its per-page raw text and y-position, so
     `_furniture_text_for_first_page` can reuse it without a second pass."""
     page_count = document.page_count
     occurrences: dict[tuple[str, str], dict] = {}
+    header_rule = (rect_furniture or {}).get("header_rule")
+    footer_rule = (rect_furniture or {}).get("footer_rule")
+    page_sizes = {n: (round(p.rect.width), round(p.rect.height)) for n, p in enumerate(document, start=1)}
+    size_totals = Counter(page_sizes.values())
+
+    def size_group_share(pages) -> bool:
+        for size, count in Counter(page_sizes[n] for n in pages).items():
+            if count >= LINE_PATTERN_MIN_SIZE_GROUP_PAGES and count / size_totals[size] >= LINE_PATTERN_MIN_PAGE_FRACTION:
+                return True
+        return False
 
     for page_number, page in enumerate(document, start=1):
         height = page.rect.height
@@ -167,7 +188,11 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
                 masked = furniture_lib.furniture_key(text)
                 key = (masked, edge)
                 entry = occurrences.setdefault(
-                    key, {"pages": {}, "y_mins": [], "y_maxs": []}
+                    key, {"pages": {}, "y_mins": [], "y_maxs": [], "beyond_rule": True}
+                )
+                entry["beyond_rule"] = entry["beyond_rule"] and (
+                    (edge == "top" and header_rule is not None and y_bottom_frac <= header_rule)
+                    or (edge == "bottom" and footer_rule is not None and y_top_frac >= footer_rule)
                 )
                 # (raw text, top-of-line y fraction) -- the y fraction lets
                 # furniture_text order same-page lines top-to-bottom later.
@@ -182,7 +207,11 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
         if (
             page_count
             and matched_page_count >= LINE_PATTERN_MIN_PAGE_COUNT
-            and matched_page_count / page_count >= LINE_PATTERN_MIN_PAGE_FRACTION
+            and (
+                matched_page_count / page_count >= LINE_PATTERN_MIN_PAGE_FRACTION
+                or entry["beyond_rule"]
+                or size_group_share(entry["pages"])
+            )
         ):
             line_patterns.append(
                 {
@@ -325,7 +354,8 @@ def _find_repeated_drawings(document, body_pages: set[int] | None = None) -> lis
     """Every vector drawing (`page.get_drawings()`), of any size and any
     fill/stroke type, whose rect repeats (within FRAME_GROUP_TOLERANCE, same
     drawing type) on at least furniture_lib.REPEATED_DRAWING_MIN_PAGE_FRACTION
-    (80%) of the body pages AND on at least FRAME_MIN_PAGE_COUNT body pages.
+    (80%) of the body pages of its page size AND on at least
+    FRAME_MIN_PAGE_COUNT body pages.
 
     This finds a page frame that is drawn from many separate parts: border
     lines, title-block rules, a filled inner rect. Each part is small or
@@ -345,15 +375,27 @@ def _find_repeated_drawings(document, body_pages: set[int] | None = None) -> lis
     occurrences."""
     if body_pages is None:
         body_pages = set(range(1, document.page_count + 1))
-    items = [
-        (page_number, [d["rect"].x0, d["rect"].y0, d["rect"].x1, d["rect"].y1], d.get("type"))
-        for page_number, page in enumerate(document, start=1)
-        if page_number in body_pages
-        for d in page.get_drawings()
-    ]
+    # Counted per page size: a document of portrait and landscape pages
+    # draws its header at a different place on each, and neither size may
+    # reach 80% of all pages.
+    by_size: dict[tuple, list[tuple]] = {}
+    for page_number, page in enumerate(document, start=1):
+        if page_number not in body_pages:
+            continue
+        size = (round(page.rect.width), round(page.rect.height))
+        by_size.setdefault(size, []).append((page_number, page))
     repeated = [
         {"bbox": g["bbox"], "type": g["kind"], "page_count": g["page_count"]}
-        for g in _repeating_groups(items, len(body_pages), furniture_lib.REPEATED_DRAWING_MIN_PAGE_FRACTION)
+        for pages in by_size.values()
+        for g in _repeating_groups(
+            [
+                (page_number, [d["rect"].x0, d["rect"].y0, d["rect"].x1, d["rect"].y1], d.get("type"))
+                for page_number, page in pages
+                for d in page.get_drawings()
+            ],
+            len(pages),
+            furniture_lib.REPEATED_DRAWING_MIN_PAGE_FRACTION,
+        )
     ]
     repeated.sort(key=lambda r: (r["bbox"][1], r["bbox"][0], r["bbox"][3], r["bbox"][2]))
     return repeated
@@ -491,6 +533,45 @@ def _header_footer_limits(repeated_drawings: list[dict], width: float, height: f
     return header, footer
 
 
+# A header (footer) rule: a drawing at most this thick, at least
+# HEADER_BOX_MIN_WIDTH_FRACTION of the page wide, inside the top (bottom)
+# 12% band, at one height (within EDGE_RULE_Y_TOLERANCE) on at least
+# LINE_PATTERN_MIN_PAGE_FRACTION of the body pages. Its x may change: a
+# two-sided layout mirrors it on even pages.
+EDGE_RULE_MAX_THICKNESS = 2.0  # pt
+EDGE_RULE_Y_TOLERANCE = 0.003  # of the page height, about 2.5 pt on A4
+
+
+def _edge_rules(document, body_pages: set[int] | None = None) -> tuple[float | None, float | None]:
+    """`(header_rule, footer_rule)` as page-height fractions: the lowest
+    header rule in the top band and the highest footer rule in the bottom
+    band (see EDGE_RULE_MAX_THICKNESS), each None when there is none."""
+    pages_at: dict[str, dict[float, set[int]]] = {"top": {}, "bottom": {}}
+    counted = 0
+    for page_number, page in enumerate(document, start=1):
+        if body_pages is not None and page_number not in body_pages:
+            continue
+        counted += 1
+        width, height = page.rect.width, page.rect.height
+        if width <= 0 or height <= 0:
+            continue
+        for d in page.get_drawings():
+            r = d["rect"]
+            if r.height > EDGE_RULE_MAX_THICKNESS or r.width < HEADER_BOX_MIN_WIDTH_FRACTION * width:
+                continue
+            edge = furniture_lib.furniture_edge(r.y0, r.y1, height)
+            if edge is None:
+                continue
+            y = r.y0 / height
+            known = next((k for k in pages_at[edge] if abs(k - y) <= EDGE_RULE_Y_TOLERANCE), y)
+            pages_at[edge].setdefault(known, set()).add(page_number)
+    rules = {
+        edge: [y for y, pages in found.items() if counted and len(pages) / counted >= LINE_PATTERN_MIN_PAGE_FRACTION]
+        for edge, found in pages_at.items()
+    }
+    return max(rules["top"], default=None), min(rules["bottom"], default=None)
+
+
 def detect_furniture(document, pdf_path: Path, body_pages: set[int] | None = None) -> tuple[dict, str | None]:
     """Runs once per document (not per page): finds repeated header/footer
     lines, repeated full-page-covering tables and drawings, repeated
@@ -522,11 +603,13 @@ def detect_furniture(document, pdf_path: Path, body_pages: set[int] | None = Non
         else (None, None)
     )
     content_rect_page_size = [page_size[0], page_size[1]] if content_rect or header_limit or footer_limit else None
+    header_rule, footer_rule = _edge_rules(document, body_pages)
     line_patterns, line_occurrences = _find_repeated_lines(
         document,
         {
             "content_rect": content_rect, "content_rect_page_size": content_rect_page_size,
             "header_limit": header_limit, "footer_limit": footer_limit,
+            "header_rule": header_rule, "footer_rule": footer_rule,
         },
     )
 
@@ -547,24 +630,20 @@ def detect_furniture(document, pdf_path: Path, body_pages: set[int] | None = Non
     return furniture, furniture_text
 
 
-def drop_furniture_toc_lines(document, toc_pages: list[int], unparsed: list[str], line_patterns: list[dict]) -> list[str]:
-    """`unparsed` without the TOC-page lines that are furniture: the line's
-    `furniture_key` is a line pattern's `masked`, and its top y lies within
-    that pattern's y range. A title-block field such as a revision number can
-    look like a lone section number; a real TOC line never repeats on most
-    body pages."""
+def furniture_line_check(line_patterns: list[dict]):
+    """`(text, y_fraction) -> bool`: true for a TOC-page line that is
+    furniture, i.e. its `furniture_key` is a line pattern's `masked` and its
+    y lies within that pattern's y range. A title-block field can look like a
+    lone section number, and a page footer "2 of 40" like entry "2" with page
+    40; a real TOC line never repeats on most body pages."""
     ranges: dict[str, list[tuple[float, float]]] = {}
     for pattern in line_patterns:
         ranges.setdefault(pattern["masked"], []).append((pattern["y_min"], pattern["y_max"]))
-    furniture_lines = set()
-    for page_number in toc_pages:
-        page = document[page_number - 1]
-        lines, ys = toc_lib._page_line_records(page)
-        for text, y in zip(lines, ys):
-            y_frac = y / page.rect.height
-            if any(lo - 0.005 <= y_frac <= hi for lo, hi in ranges.get(furniture_lib.furniture_key(text), [])):
-                furniture_lines.add(text)
-    return [line for line in unparsed if line not in furniture_lines]
+
+    def is_furniture(text: str, y_frac: float) -> bool:
+        return any(lo - 0.005 <= y_frac <= hi for lo, hi in ranges.get(furniture_lib.furniture_key(text), []))
+
+    return is_furniture
 
 
 def main() -> None:
@@ -608,7 +687,12 @@ def main() -> None:
     toc_entries, toc_pages, toc_unparsed = toc_lib.detect_toc_with_unparsed(document)
     body_pages = {p["page_number"] for p in pages} - set(toc_pages)
     furniture, furniture_text = detect_furniture(document, pdf_path, body_pages)
-    toc_unparsed = drop_furniture_toc_lines(document, toc_pages, toc_unparsed, furniture["line_patterns"])
+    if toc_pages:
+        # Parse the TOC again without its furniture lines: a footer read as
+        # an entry would also set the page order the next entries must keep.
+        toc_entries, _toc_pages, toc_unparsed = toc_lib.detect_toc_with_unparsed(
+            document, furniture_line_check(furniture["line_patterns"])
+        )
     for page in pages:
         if page["page_number"] in toc_pages:
             page["role"] = "toc"

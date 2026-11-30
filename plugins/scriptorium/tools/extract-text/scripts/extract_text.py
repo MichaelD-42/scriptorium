@@ -56,18 +56,24 @@ def furniture_filtered_lines(
 ) -> list[dict]:
     """The subset of `block["lines"]` that survive furniture filtering.
 
-    A line is dropped only if the block sits in a top/bottom edge band
-    *and* that specific line's furniture key matches a known furniture
-    line pattern -- matched lines are the unit of exclusion, not the whole
+    A line is dropped only if the line sits in a top/bottom edge band
+    *and* its furniture key matches a known furniture line pattern. The
+    band is tested per line, as the `furniture_absent` gate does: a footer
+    block that starts a few points above the band still loses its footer
+    lines -- matched lines are the unit of exclusion, not the whole
     block. A block that mixes one furniture-matching line with unrelated
     real content on an adjacent line (e.g. PyMuPDF merging a footer note
     next to a page number into one block) keeps its real line(s); the whole
     block is only dropped if every one of its lines matches (the caller
     sees an empty list back). A block outside the edge band, or one with no
     matching lines, is returned unchanged."""
-    if not furniture_masked or not furniture_lib.in_furniture_band(block["bbox"], page_height, content_rect):
+    if not furniture_masked:
         return block["lines"]
-    return [line for line in block["lines"] if line["masked"] not in furniture_masked]
+    return [
+        line for line in block["lines"]
+        if line["masked"] not in furniture_masked
+        or not furniture_lib.in_furniture_band(line["bbox"], page_height, content_rect)
+    ]
 
 
 def figure_region_filtered_lines(lines: list[dict], figure_regions: list[dict]) -> list[dict]:
@@ -102,6 +108,21 @@ def table_filtered_lines(lines: list[dict], tables: list[dict]) -> list[dict]:
             furniture_lib.overlap_ratio(line["bbox"], cell) for t in tables for cell in t.get("cells", [t["bbox"]])
         ) <= figures_lib.LINE_OVERLAP_THRESHOLD
     ]
+
+
+def is_furniture_table(
+    table: dict, text_blocks: list[dict], furniture_masked: set[str], page_height: float,
+    content_rect: list[float] | None = None,
+) -> bool:
+    """A running header or footer drawn as a table: the table lies in the
+    furniture band and every text line in its cells is a furniture line.
+    Its cells would otherwise carry the header or footer into the output."""
+    if not furniture_masked or not furniture_lib.in_furniture_band(table["bbox"], page_height, content_rect):
+        return False
+    all_lines = [line for block in text_blocks for line in block["lines"]]
+    outside = {id(line) for line in table_filtered_lines(all_lines, [table])}
+    inside = [line for line in all_lines if id(line) not in outside]
+    return bool(inside) and all(line["masked"] in furniture_masked for line in inside)
 
 
 def caption_filtered_lines(lines: list[dict], caption_bboxes: set[tuple]) -> list[dict]:
@@ -341,6 +362,10 @@ ROW_LEAD_MAX_WIDTH_FRACTION = 0.6
 # (Task A4b) -- same tolerance convention as FRAME_MATCH_TOLERANCE/A5's
 # other ~3pt geometry tolerances elsewhere in this pipeline.
 LIST_MARKER_X_TOLERANCE = 3.0  # pt
+# The widest hanging indent, as a multiple of the line's font size: an inline
+# item's wrapped line indented this far or less right of the marker sits under
+# the item's text.
+HANGING_INDENT_MAX_RATIO = 4.0
 # How close two lines' y0 must be to count as "the same visual line" for the
 # separate-glyph-block merge case (brief: "y differs by about 1 pt" on the
 # real document -- cushioned to match the other ~3pt tolerances above).
@@ -534,6 +559,8 @@ def parse_block_list_items(
     # There, a line at that x continues the item only when the line before
     # it wraps (is_hard_break is false).
     open_item_inline = False
+    # The marker x of an inline item whose first wrapped line is still to come.
+    hanging_from: float | None = None
     block_right = max(line["bbox"][2] for line in kept_lines)
     block_width = max(block_right - min(line["bbox"][0] for line in kept_lines), 1.0)
     paragraph_lines: list[dict] = []
@@ -566,10 +593,17 @@ def parse_block_list_items(
             elements.append(item)
             open_item, open_item_text_x = item, text_x
             open_item_inline = consumed == 1
+            hanging_from = text_x if consumed == 1 else None
             i += consumed
             continue
 
         line = kept_lines[i]
+        # An inline item has no text x of its own; a first wrapped line a
+        # little right of the marker is its hanging indent and gives it.
+        indent = line["bbox"][0] - hanging_from if hanging_from is not None else 0.0
+        if LIST_MARKER_X_TOLERANCE < indent <= HANGING_INDENT_MAX_RATIO * line["max_size"]:
+            open_item_text_x, open_item_inline = line["bbox"][0], False
+        hanging_from = None
         breaks_inline_item = (
             open_item_inline
             and right_edge is not None
@@ -944,18 +978,108 @@ def _line_style(line: dict) -> tuple:
     return line["bold"], round(line["max_size"], 1), bool(line.get("accent"))
 
 
-def leading_heading_run(kept_lines: list[dict]) -> int:
-    """How many lines at the top of a block share the first line's style
-    (bold, size, accent) when that style is a heading's (bold, accent, or
-    larger than the next line): a heading that wraps, then the body below
-    it in another style. `len(kept_lines)` when the block has one style."""
-    first = _line_style(kept_lines[0])
-    k = 1
-    while k < len(kept_lines) and _line_style(kept_lines[k]) == first:
-        k += 1
-    if k < len(kept_lines) and (first[0] or first[2] or first[1] > _line_style(kept_lines[k])[1]):
-        return k
-    return len(kept_lines)
+def style_runs(lines: list[dict]) -> list[list[dict]]:
+    """`lines` cut into runs of consecutive lines of one style (bold, size,
+    accent)."""
+    runs: list[list[dict]] = []
+    for line in lines:
+        if runs and _line_style(runs[-1][-1]) == _line_style(line):
+            runs[-1].append(line)
+        else:
+            runs.append([line])
+    return runs
+
+
+def heading_style_runs(lines: list[dict]) -> list[int]:
+    """The indexes of the `style_runs` of `lines` in a heading's style:
+    bold, accent, or larger than the runs next to it. Empty when the lines
+    have one style: then the block is one element, as before."""
+    runs = style_runs(lines)
+    if len(runs) < 2:
+        return []
+    found = []
+    for i, run in enumerate(runs):
+        bold, size, accent = _line_style(run[0])
+        neighbours = [_line_style(runs[j][0])[1] for j in (i - 1, i + 1) if 0 <= j < len(runs)]
+        if bold or accent or size > max(neighbours):
+            found.append(i)
+    return found
+
+
+def split_heading_runs(
+    blocks_and_lines: list[tuple[dict, list[dict]]],
+    body_size: float,
+    toc_lookup: dict[str, int],
+    heading_size_ranks: dict[float, int],
+) -> list[tuple[dict, list[dict]]]:
+    """Triage's `heading_in_block` quirk: a heading that PyMuPDF grouped
+    with the body around it (a wrapped heading above its body, a section
+    title after the last paragraph) is a block of its own. A block is cut
+    at every `heading_style_runs` run that `build_block_element` reads as a
+    heading, and before the body when its first line alone is a TOC entry
+    set in the body's own style. Each piece is `({**block, lines, bbox},
+    lines)`; the first piece keeps the block object (a column link points
+    at it) and the last one the block's `next_column`."""
+    out: list[tuple[dict, list[dict]]] = []
+    for block, kept_lines in blocks_and_lines:
+        runs = style_runs(kept_lines)
+        pieces: list[list[dict]] = []
+        body: list[dict] = []
+        heading_runs = set(heading_style_runs(kept_lines))
+        for i, run in enumerate(runs):
+            if i in heading_runs:
+                element = build_block_element(block, run, body_size, toc_lookup, heading_size_ranks)
+                if element is not None and element["type"] == "heading":
+                    if body:
+                        pieces.append(body)
+                    pieces.append(run)
+                    body = []
+                    continue
+            if len(run) > 1 and toc_lib.normalize_toc_text(run[0]["text"]) in toc_lookup:
+                if body:
+                    pieces.append(body)
+                pieces.append(run[:1])  # a TOC-listed first line in the body's own style
+                body = list(run[1:])
+                continue
+            body.extend(run)
+        if body:
+            pieces.append(body)
+        if len(pieces) == 1:
+            out.append((block, kept_lines))
+            continue
+        next_column = block.pop("next_column", None)
+        for k, piece in enumerate(pieces):
+            bbox = compute_kept_bbox({"bbox": block["bbox"], "lines": []}, piece)
+            target = block if k == 0 else {**block}
+            target["lines"], target["bbox"] = piece, bbox
+            if k == len(pieces) - 1 and next_column is not None:
+                target["next_column"] = next_column
+            out.append((target, piece))
+    return out
+
+
+# A chapter label on its own line: one word and a number or capital letter
+# ("Chapter 3", "Appendix B").
+CHAPTER_LABEL_RE = re.compile(r"^[^\W\d_]+\s+(\d+|[A-Z])$")
+
+
+def chapter_heading(blocks_and_lines: list[tuple[dict, list[dict]]], i: int, toc_lookup: dict[str, int]) -> dict | None:
+    """A chapter label block ("Chapter 3", CHAPTER_LABEL_RE) followed by
+    the title block: one heading "3 Title" when that is a TOC entry. Book
+    layouts print the label above the title; the TOC lists "3 Title"."""
+    if not toc_lookup or i + 1 >= len(blocks_and_lines):
+        return None
+    block, lines = blocks_and_lines[i]
+    match = CHAPTER_LABEL_RE.match(lines[0]["text"].strip()) if len(lines) == 1 else None
+    if match is None:
+        return None
+    next_block, next_lines = blocks_and_lines[i + 1]
+    text = f"{match.group(1)} {join_line_texts(next_lines)}"
+    level = toc_lookup.get(toc_lib.normalize_toc_text(text))
+    if level is None:
+        return None
+    bbox = _union_bbox(compute_kept_bbox(block, lines), compute_kept_bbox(next_block, next_lines))
+    return {"type": "heading", "level": level, "text": text, "bbox": bbox}
 
 
 def merge_list_and_paragraph_blocks(
@@ -1010,6 +1134,7 @@ def merge_list_and_paragraph_blocks(
     inside one block, first line has the marker) is unaffected by this --
     `build_block_element` handles that case directly, with no x-matching
     involved at all."""
+    blocks_and_lines = split_heading_runs(blocks_and_lines, body_size, toc_lookup, heading_size_ranks)
     elements: list[dict] = []
     open_item: dict | None = None
     open_item_text_x: float | None = None
@@ -1031,6 +1156,13 @@ def merge_list_and_paragraph_blocks(
         next_column = prev_block.get("next_column") is block
         join_edge = prev_block.get("column_right") if next_column else right_edge
 
+        chapter = chapter_heading(blocks_and_lines, i, toc_lookup)
+        if chapter is not None:
+            elements.append(chapter)
+            open_item, open_item_text_x = None, None
+            i += 2
+            continue
+
         if (
             len(kept_lines) == 1
             and is_lone_bullet(stripped_first)
@@ -1049,18 +1181,6 @@ def merge_list_and_paragraph_blocks(
                 open_item, open_item_text_x = item, next_block["bbox"][0]
                 i += 2
                 continue
-
-        # Triage's `heading_in_block` quirk: a heading that PyMuPDF grouped
-        # with the body (or list) below it is a heading of its own.
-        heading_lines = leading_heading_run(kept_lines)
-        if heading_lines < len(kept_lines):
-            heading = build_block_element(block, kept_lines[:heading_lines], body_size, toc_lookup, heading_size_ranks)
-            if heading is not None and heading["type"] == "heading":
-                elements.append(heading)
-                kept_lines = kept_lines[heading_lines:]
-                first_line = kept_lines[0]
-                stripped_first = first_line["text"].strip()
-                prev_paragraph_line = None  # the body never joins a paragraph above its heading
 
         # Fix round 1 (reviewer Finding 1): the real document's actual
         # marker shape -- a glyph drawn larger than its text -- lands as
@@ -1212,6 +1332,11 @@ def list_item_text_x(item: dict, words: list[tuple]) -> float:
     return x0
 
 
+# Heading sizes are ranked rounded to this many decimals: one heading style
+# can come out as 18.02 pt on one page and 17.98 pt on the next.
+HEADING_SIZE_DECIMALS = 1
+
+
 def document_heading_size_ranks(
     fitz_doc, body_size: float, furniture_masked: set[str], furniture: dict | None = None
 ) -> dict[float, int]:
@@ -1250,11 +1375,15 @@ def document_heading_size_ranks(
             kept_lines = furniture_filtered_lines(block, furniture_masked, page_height, content_rect)
             if not kept_lines:
                 continue
-            text = join_line_texts(kept_lines)
-            max_size = max(line["max_size"] for line in kept_lines)
-            is_bold_block = all(line["bold"] for line in kept_lines)
-            if is_fallback_heading_candidate(text, is_bold_block, max_size, body_size):
-                sizes.add(max_size)
+            # The runs `split_heading_runs` may cut off count as blocks.
+            runs = style_runs(kept_lines)
+            candidates = [kept_lines] + [runs[i] for i in heading_style_runs(kept_lines)]
+            for lines in candidates:
+                text = join_line_texts(lines)
+                max_size = max(line["max_size"] for line in lines)
+                is_bold_block = all(line["bold"] for line in lines)
+                if is_fallback_heading_candidate(text, is_bold_block, max_size, body_size):
+                    sizes.add(round(max_size, HEADING_SIZE_DECIMALS))
     ranked = sorted(sizes, reverse=True)
     return {size: min(i + 1, FALLBACK_MAX_LEVELS) for i, size in enumerate(ranked)}
 
@@ -1289,7 +1418,7 @@ def classify_heading_level(
             level = toc_deep_heading_level(text, max_size, body_size, toc_lookup)
         return level
     if is_fallback_heading_candidate(text, is_bold_block, max_size, body_size):
-        return heading_size_ranks.get(max_size)
+        return heading_size_ranks.get(round(max_size, HEADING_SIZE_DECIMALS))
     if is_accent_block and is_accent_heading(text, max_size, body_size):
         # Follow-up R32: one level below the smallest size-ranked heading.
         return min(max(heading_size_ranks.values(), default=0) + 1, FALLBACK_MAX_LEVELS)
@@ -1342,14 +1471,25 @@ def toc_deep_heading_level(text: str, max_size: float, body_size: float, toc_loo
 
 def is_sub_heading_candidate(kept_lines: list[dict], body_size: float) -> bool:
     """A sub-heading the TOC does not list (unnumbered, or numbered with a
-    letter part such as "1.2.a.1"): one bold line, heading-shaped
-    (`_is_heading_shaped`), larger than body size or underlined
-    (`mark_underlined_lines`). Plain bold at body size stays a paragraph:
-    that is the label of a label/value list."""
-    if len(kept_lines) != 1 or not kept_lines[0]["bold"] or body_size <= 0:
+    letter part such as "1.2.a.1", or a numbering of its own inside an
+    embedded document): one heading-shaped line (`_is_heading_shaped`; the
+    PyMuPDF lines of one visual row count as one, "4.2" then "Title"), bold
+    and larger than body size or underlined (`mark_underlined_lines`), or
+    in any weight when numbered and larger than body size or at
+    LARGE_HEADING_SIZE_RATIO times body size. Plain bold at body size stays
+    a paragraph: that is the label of a label/value list."""
+    if not kept_lines or body_size <= 0:
         return False
-    line = kept_lines[0]
-    return (line["max_size"] > body_size or line.get("underlined", False)) and _is_heading_shaped(line["text"])
+    if not all(_same_visual_line(line["bbox"], kept_lines[0]["bbox"]) for line in kept_lines[1:]):
+        return False
+    text = join_line_texts(kept_lines)
+    size = max(line["max_size"] for line in kept_lines)
+    if not _is_heading_shaped(text) or elements_lib.starts_like_caption(text):
+        return False
+    if size >= LARGE_HEADING_SIZE_RATIO * body_size or (size > body_size and toc_lib.section_number(text)):
+        return True
+    bold = any(line["bold"] for line in kept_lines)
+    return bold and (size > body_size or any(line.get("underlined", False) for line in kept_lines))
 
 
 def mark_underlined_lines(page, text_blocks: list[dict]) -> None:
@@ -1371,7 +1511,9 @@ def resolve_sub_heading_levels(elements: list[dict], start_level: int | None) ->
     """Give each sub-heading (`"sub_heading": True`, level None) the level
     one below the nearest heading above it that is not a sub-heading
     (`start_level` before the first one on the page), at most
-    FALLBACK_MAX_LEVELS. With no heading above it, it is a paragraph."""
+    FALLBACK_MAX_LEVELS; a numbered one takes its number's dot depth, as
+    the gate's `number_level_mismatch` asks. With no heading above it, it
+    is a paragraph."""
     level = start_level
     for el in elements:
         if el["type"] != "heading":
@@ -1379,7 +1521,9 @@ def resolve_sub_heading_levels(elements: list[dict], start_level: int | None) ->
         if not el.get("sub_heading"):
             level = el["level"]
         elif level:
-            el["level"] = min(level + 1, FALLBACK_MAX_LEVELS)
+            number = toc_lib.section_number(el["text"])
+            depth = toc_lib._level_from_number(number) if number else None
+            el["level"] = min(depth or level + 1, FALLBACK_MAX_LEVELS)
         else:
             el["type"] = "paragraph"
             del el["level"], el["sub_heading"]
@@ -1429,7 +1573,8 @@ def extract_page_text_blocks(page, body_size: float | None) -> tuple[list[dict],
                 "masked": furniture_lib.furniture_key(raw_stripped),
                 "bbox": line["bbox"],
                 "max_size": line_max_size,
-                "bold": bool(line_spans) and all(is_bold_span(s) for s in line_spans),
+                # A blank span (a plain space after a bold label) has no weight.
+                "bold": bool(stripped) and all(is_bold_span(s) for s in line_spans if s["text"].strip()),
                 "accent": bool(line_spans) and all(is_accent_span(s) for s in line_spans if s["text"].strip()),
             })
         if lines:
@@ -1517,6 +1662,7 @@ def main() -> None:
             )
             if not figures_lib.is_layout_table(t)
         ]
+        tables = [t for t in tables if not is_furniture_table(t, text_blocks, furniture_masked, page_height, band_rect)]
         # Task A5: figure regions detected the same way extract_images.py
         # detects them (same shared helper, so the two scripts can never
         # disagree about where a page's figures are) -- their text-layer

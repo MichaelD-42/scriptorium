@@ -511,6 +511,31 @@ class TestParseBlockListItemsSeveralItemsInOneBlock:
         items = extract_text.parse_block_list_items(lines, [72.0])
         assert items == [{"type": "list_item", "marker": "-", "level": 1, "text": "Ingestion", "bbox": [72.0, 100.0, 200.0, 115.0]}]
 
+    def test_hanging_indent_lines_continue_an_inline_item(self):
+        # "a) text" on one line; its wrapped lines hang under the text, right
+        # of the marker. The paragraph after the list is back at the margin.
+        lines = [
+            _line("a) Water the beds in the early", [72.0, 100.0, 300.0, 111.0]),
+            _line("morning hours.", [90.0, 112.0, 160.0, 123.0]),
+            _line("b) Mulch the soil.", [72.0, 124.0, 200.0, 135.0]),
+            _line("Wrapped onto a second line.", [90.0, 136.0, 220.0, 147.0]),
+            _line("The shed closes at noon.", [72.0, 160.0, 220.0, 171.0]),
+        ]
+        items = extract_text.parse_block_list_items(lines, [72.0], right_edge=300.0)
+        assert [(e["type"], e["text"]) for e in items] == [
+            ("list_item", "Water the beds in the early morning hours."),
+            ("list_item", "Mulch the soil. Wrapped onto a second line."),
+            ("paragraph", "The shed closes at noon."),
+        ]
+
+    def test_a_far_indented_line_is_no_hanging_indent(self):
+        lines = [
+            _line("a) Water the beds.", [72.0, 100.0, 200.0, 111.0]),
+            _line("A quoted note far to the right.", [180.0, 112.0, 300.0, 123.0]),
+        ]
+        items = extract_text.parse_block_list_items(lines, [72.0], right_edge=300.0)
+        assert [e["type"] for e in items] == ["list_item", "paragraph"]
+
 
 class TestDocumentListMarkerLevelsSeesWithinBlockMarkers:
     """Requirement 4: document_list_marker_levels must see the within-
@@ -1081,3 +1106,23 @@ class TestSampleUnaffected:
                 continue
             shard = json.loads(shard_path.read_text())
             assert not any(e["type"] == "list_item" for e in shard["elements"]), f"page {n}: unexpected list_item in sample.pdf"
+
+
+@pytest.mark.parametrize("text", ["Figure 3 A bed of herbs", "Abbildung Beet mit Kräutern"])
+def test_a_caption_above_a_figure_at_the_page_end_is_not_joined(text):
+    """The caption ends page 1's text, but its figure follows it: the text
+    does not run on to page 2. (A sentence that runs on past a figure still
+    joins: test_images_are_ignored_when_finding_the_last_last_element.)"""
+    caption = {"type": "paragraph", "text": text, "bbox": [57.0, 419.0, 231.0, 437.0]}
+    pages = {
+        1: {"page_number": 1, "tier": "text", "elements": [
+            caption,
+            {"type": "image", "asset": "a.png", "bbox": [57.0, 471.0, 478.0, 706.0]},
+        ]},
+        2: {"page_number": 2, "tier": "text", "elements": [
+            {"type": "paragraph", "text": "When the tank is full, close the valve.", "bbox": [57.0, 85.0, 392.0, 103.0]},
+        ]},
+    }
+    elements_lib.apply_page_break_joins(pages)
+    assert caption["text"] == text
+    assert len(pages[2]["elements"]) == 1

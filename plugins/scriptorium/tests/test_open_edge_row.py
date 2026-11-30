@@ -61,3 +61,52 @@ class TestOpenTopRow:
         pdf.save(str(pdf_path))
         pdf.close()
         assert figures_lib.page_tables(pdf_path, 1) == []
+
+
+def _partly_open_pdf(path) -> None:
+    """A continued table whose top rule is drawn over its outer columns only:
+    its middle cells go on from the previous page. A corner square sits on
+    the open column rule's top end."""
+    pdf = fitz.open()
+    page = pdf.new_page(width=W, height=H)
+    xs = (64, 140, 220, 330, 450)
+    top, rows = 40, (60, 80)
+    for x in xs:
+        page.draw_line((x, top), (x, rows[-1]), width=0.8)
+    page.draw_line((64, top), (140, top), width=0.8)
+    page.draw_line((330, top), (450, top), width=0.8)
+    page.draw_rect(fitz.Rect(219.6, 39.6, 220.4, 40.4), color=None, fill=(0, 0, 0))
+    for y in rows:
+        page.draw_line((xs[0], y), (xs[-1], y), width=0.8)
+    for x, text in zip(xs, ("Pump", "Tank", "Hose and the long note", "Valve")):
+        page.insert_text((x + 4, 54), text, fontsize=10)
+        page.insert_text((x + 4, 74), "x", fontsize=10)
+    page.insert_text((64, 140), "Body text below the table.", fontsize=10)
+    pdf.save(str(path))
+    pdf.close()
+
+
+class TestPartlyOpenTopRow:
+    def test_a_row_open_over_its_middle_columns_stays_one_table(self, tmp_path):
+        pdf = tmp_path / "partly_open.pdf"
+        _partly_open_pdf(pdf)
+        tables = figures_lib.page_tables(pdf, 1)
+        assert len(tables) == 1
+        assert tables[0]["rows"][0] == ["Pump", "Tank", "Hose and the long note", "Valve"]
+
+    def test_two_closed_tables_side_by_side_stay_apart(self, tmp_path):
+        pdf_path = tmp_path / "side_by_side.pdf"
+        pdf = fitz.open()
+        page = pdf.new_page(width=W, height=H)
+        for x0, x1 in ((64, 250), (330, 520)):
+            mid = (x0 + x1) / 2
+            for x in (x0, mid, x1):
+                page.draw_line((x, 40), (x, 80), width=0.8)
+            for y in (40, 60, 80):
+                page.draw_line((x0, y), (x1, y), width=0.8)
+            for y in (54, 74):
+                page.insert_text((x0 + 4, y), "Seed", fontsize=10)
+                page.insert_text((mid + 4, y), "Bulb", fontsize=10)
+        pdf.save(str(pdf_path))
+        pdf.close()
+        assert len(figures_lib.page_tables(pdf_path, 1)) == 2

@@ -313,8 +313,8 @@ def in_furniture_band(bbox, page_height: float | None, rect: list[float] | None 
 
 
 # Two furniture rules, on purpose not the same (follow-up R3):
-# - extract_text (`furniture_filtered_lines`) removes a line only when its
-#   BLOCK lies in the furniture band AND the line matches any pattern. It
+# - extract_text (`furniture_filtered_lines`) removes a line only when the
+#   line lies in the furniture band AND matches any pattern. It
 #   has the exact text-layer geometry, so it can be strict: a body line that
 #   happens to equal a title-block label is kept.
 # - The merge-time filter for `ocr`/`vision` bodies (`lib/elements.py`) and

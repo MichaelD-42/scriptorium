@@ -340,3 +340,22 @@ class TestMixedFurnitureAndRealLineBlock:
 
         kept_lines = mod.furniture_filtered_lines(block, furniture_masked, page_height)
         assert kept_lines == block["lines"]
+
+    def test_a_footer_line_in_a_block_that_starts_above_the_band_is_dropped(self):
+        """The band is tested per line: a footer block whose first line
+        sits a few points above the bottom band still loses the footer line
+        inside the band, and keeps the line above it."""
+        mod = load_script("extract-text/scripts/extract_text.py", "extract_text_a2_straddling_block")
+
+        page_height = 792.0  # bottom band starts at 696.96
+        block = {
+            "bbox": [40.0, 690.0, 300.0, 730.0],
+            "lines": [
+                {"text": "Synthetic note above the band", "masked": "Synthetic note above the band",
+                 "bbox": [40.0, 690.0, 300.0, 699.0], "max_size": 8.0},
+                {"text": "(c) Example Corp", "masked": "(c) Example Corp",
+                 "bbox": [40.0, 720.0, 160.0, 730.0], "max_size": 8.0},
+            ],
+        }
+        kept_lines = mod.furniture_filtered_lines(block, {"(c) Example Corp", "Synthetic note above the band"}, page_height)
+        assert [line["text"] for line in kept_lines] == ["Synthetic note above the band"]

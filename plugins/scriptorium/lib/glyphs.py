@@ -289,8 +289,17 @@ def page_symbol_fonts(page) -> set[str]:
     return names
 
 
+# Pictograph fonts whose letters stand for icons (MarVoSym "E" is a hand
+# pointing up). The letter is no text, and no Unicode table is known here,
+# so the glyph is dropped.
+# shortcut: MarVoSym only; add a font here when another one shows up.
+PICTOGRAPH_FONTS = ("marvosym",)
+
+
 def span_text(span: dict, symbol_fonts: set[str]) -> str:
     text = span.get("text", "")
+    if (span.get("font") or "").split("+", 1)[-1].lower().startswith(PICTOGRAPH_FONTS):
+        return ""
     if symbol_fonts and span.get("font") in symbol_fonts:
         return decode_symbol(text)
     return text

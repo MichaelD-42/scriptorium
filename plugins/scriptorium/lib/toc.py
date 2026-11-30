@@ -48,6 +48,7 @@ own.
 """
 
 import re
+import unicodedata
 
 import glyphs
 
@@ -135,6 +136,11 @@ PAGE_ONLY_RE = re.compile(r"^(\d+)$")
 # digits each, so a long document number in the title block ("12345678") is
 # not one.
 SECTION_NUMBER_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3})*\.?$")
+
+
+# A letter label that numbers a part of a printed TOC: "A: Title" or
+# "C. Title". Its level is 1.
+LETTER_PREFIX_RE = re.compile(r"^([A-Z][.:])\s+(.+)$")
 
 
 def _level_from_number(number: str) -> int:
@@ -239,10 +245,30 @@ def _entry(number: str, title: str, target_page: int) -> dict:
     return {"number": number, "title": title, "page": target_page, "level": _level_from_number(number)}
 
 
+def _entry_start(line: str) -> tuple[str, str | None] | None:
+    """`(number, title)` when `line` opens a TOC entry of its own: a bare
+    section number (title None), or a title after a section number or a
+    letter label. A date ("12.03.2026") is no section number
+    (SECTION_NUMBER_RE)."""
+    for pattern in (NUMBER_ONLY_RE, NUMBER_PREFIX_RE, LETTER_PREFIX_RE):
+        match = pattern.match(line.strip())
+        if match:
+            if pattern is not LETTER_PREFIX_RE and not SECTION_NUMBER_RE.match(match.group(1)):
+                return None
+            return match.group(1), match.group(2).strip() if pattern.groups > 1 else None
+    return None
+
+
 def _starts_entry(line: str) -> bool:
-    """True when `line` opens a TOC entry of its own: a bare number, or a
-    numbered title (with or without a leader)."""
-    return bool(NUMBER_ONLY_RE.match(line) or NUMBER_PREFIX_RE.match(line))
+    return _entry_start(line) is not None
+
+
+def _split_entry_number(text: str) -> tuple[str | None, str]:
+    """`_split_leading_number`, plus a letter label ("C. Title")."""
+    number, title = _split_leading_number(text)
+    if number is None and (letter := LETTER_PREFIX_RE.match(text.strip())):
+        return letter.group(1), letter.group(2).strip()
+    return number, title
 
 
 def _close_wrapped_entry(lines: list[str], i: int, number: str, title_parts: list[str]) -> tuple[dict, int] | None:
@@ -259,7 +285,7 @@ def _close_wrapped_entry(lines: list[str], i: int, number: str, title_parts: lis
         leader = TITLE_LEADER_PAGE_RE.match(line)
         if leader:
             left = leader.group(1).strip()
-            if _split_leading_number(left)[0] is not None:
+            if _split_entry_number(left)[0] is not None:
                 return None  # the next entry, not this one's closing line
             parts.append(left)
             title = " ".join(p for p in parts if p)
@@ -383,7 +409,7 @@ def parse_toc_page_lines(
         full_match = TITLE_LEADER_PAGE_RE.match(line)
         if full_match:
             left, target_page = full_match.group(1).strip(), int(full_match.group(2))
-            number, title = _split_leading_number(left)
+            number, title = _split_entry_number(left)
             if number is not None:
                 entries.append(_entry(number, title, target_page))
                 used.add(i)
@@ -392,27 +418,15 @@ def parse_toc_page_lines(
             i += 1
             continue
 
-        number_match = NUMBER_ONLY_RE.match(line)
-        prefix_match = None if number_match else NUMBER_PREFIX_RE.match(line)
-        if number_match or prefix_match:
+        start = _entry_start(line)
+        if start:
+            number, title = start
             previous_page = entries[-1]["page"] if entries else min_page
-            if number_match:
-                closed = _close_wrapped_entry(lines, i, number_match.group(1), [])
-                if closed is None:
-                    closed = _close_page_wrapped_entry(lines, ys, i, number_match.group(1), None)
-                if closed is None:
-                    closed = _close_trailing_page_entry(
-                        lines, ys, i, number_match.group(1), None, page_count, previous_page
-                    )
-            else:
-                title = prefix_match.group(2).strip()
-                closed = _close_wrapped_entry(lines, i, prefix_match.group(1), [title])
-                if closed is None:
-                    closed = _close_page_wrapped_entry(lines, ys, i, prefix_match.group(1), title)
-                if closed is None:
-                    closed = _close_trailing_page_entry(
-                        lines, ys, i, prefix_match.group(1), title, page_count, previous_page
-                    )
+            closed = _close_wrapped_entry(lines, i, number, [title] if title else [])
+            if closed is None:
+                closed = _close_page_wrapped_entry(lines, ys, i, number, title)
+            if closed is None:
+                closed = _close_trailing_page_entry(lines, ys, i, number, title, page_count, previous_page)
             if closed is not None:
                 entry, next_i = closed
                 entries.append(entry)
@@ -425,11 +439,17 @@ def parse_toc_page_lines(
     return entries, [lines[k] for k in sorted(set(unparsed_at))]
 
 
-def parse_printed_toc_with_unparsed(document, toc_pages: list[int]) -> tuple[list[dict], list[str]]:
+def parse_printed_toc_with_unparsed(document, toc_pages: list[int], skip_line=None) -> tuple[list[dict], list[str]]:
+    """`skip_line(text, y_fraction)`, when given, is true for a line that is
+    page furniture: such a line is left out before parsing."""
     entries: list[dict] = []
     unparsed: list[str] = []
     for page_number in toc_pages:
-        lines, ys = _page_line_records(document[page_number - 1])
+        page = document[page_number - 1]
+        lines, ys = _page_line_records(page)
+        if skip_line is not None:
+            kept = [(text, y) for text, y in zip(lines, ys) if not skip_line(text, y / page.rect.height)]
+            lines, ys = [text for text, _y in kept], [y for _text, y in kept]
         page_entries, page_unparsed = parse_toc_page_lines(
             lines, ys, page_count=document.page_count, min_page=entries[-1]["page"] if entries else 0
         )
@@ -438,13 +458,14 @@ def parse_printed_toc_with_unparsed(document, toc_pages: list[int]) -> tuple[lis
     return entries, unparsed
 
 
-def detect_toc_with_unparsed(document) -> tuple[list[dict], list[int], list[str]]:
+def detect_toc_with_unparsed(document, skip_line=None) -> tuple[list[dict], list[int], list[str]]:
     """Returns `(entries, toc_pages, unparsed)`. The entries come from
     the PDF outline when it has any, else from the printed TOC pages.
     `toc_pages` comes from the printed-page scan on both paths (fix wave
     M6), so a printed TOC in an outlined PDF is still skipped. `unparsed`
     is always `[]` for the outline path: the printed lines are not the
-    source of the entries there."""
+    source of the entries there. `skip_line`: see
+    `parse_printed_toc_with_unparsed`."""
     toc_pages = find_printed_toc_pages(document)
     outline_entries = toc_from_outline(document)
     if outline_entries:
@@ -452,7 +473,7 @@ def detect_toc_with_unparsed(document) -> tuple[list[dict], list[int], list[str]
 
     if not toc_pages:
         return [], [], []
-    entries, unparsed = parse_printed_toc_with_unparsed(document, toc_pages)
+    entries, unparsed = parse_printed_toc_with_unparsed(document, toc_pages, skip_line)
     return entries, toc_pages, unparsed
 
 
@@ -483,6 +504,12 @@ def normalize_toc_text(text: str) -> str:
     nothing duplicates it: a candidate heading block's own text and a TOC
     entry's "number + title" text (see `toc_entry_heading_text`) both go
     through this same function before being compared for equality."""
+    # A pictograph ("Requirement ☝") is no part of the title: the body text
+    # layer may draw it from a pictograph font that is dropped (glyphs).
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "So")
+    # A heading hyphenated where it wraps ("Rain-" / "water") matches its
+    # TOC entry ("Rainwater"); a real hyphen is dropped on both sides alike.
+    text = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", "", text)
     collapsed = re.sub(r"\s+", " ", text.strip())
     return _TRAILING_PUNCT_RE.sub("", collapsed).casefold()
 

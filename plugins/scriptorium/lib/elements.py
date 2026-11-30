@@ -42,6 +42,7 @@ though none exist today), so a downstream consumer like gates.py can see it.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -57,6 +58,15 @@ JOIN_TERMINAL_PUNCTUATION = ".!?:;"
 # Same ~3pt tolerance convention as extract_text.py's other geometry
 # tolerances (FRAME_MATCH_TOLERANCE, LIST_MARKER_X_TOLERANCE, etc).
 JOIN_X_TOLERANCE = 3.0  # pt
+# A caption's first word, with or without a number ("Abbildung Rain ...").
+CAPTION_WORD_RE = re.compile(r"^(figure|fig\.|abbildung|abb\.)(?=\s|$)", re.IGNORECASE)
+
+
+def starts_like_caption(text: str) -> bool:
+    """True when `text` opens with a figure caption's first word. A caption
+    above its figure at the page end does not run on to the next page, and
+    a bold caption is no sub-heading."""
+    return bool(CAPTION_WORD_RE.match(text.strip()))
 
 # Fix wave I5: the body tiers that do no furniture removal of their own.
 # extract-text removes furniture lines while it extracts; OCR and a vision
@@ -212,6 +222,16 @@ def _is_furniture_box_element(el: dict, page: dict, height: float | None, limits
     )
 
 
+def _image_below(page: dict, el: dict) -> bool:
+    """True when an image element of `page` starts below `el`'s bottom."""
+    if "bbox" not in el:
+        return False
+    return any(
+        other["type"] == "image" and other.get("bbox") and other["bbox"][1] >= el["bbox"][3] - JOIN_X_TOLERANCE
+        for other in page["elements"]
+    )
+
+
 def _join_partners(page: dict, furniture: dict | None, height: float | None, width: float | None) -> list[dict]:
     """`_body_elements`, without the leading and trailing elements that sit
     in the page's furniture (`_is_furniture_box_element`)."""
@@ -339,6 +359,8 @@ def apply_page_break_joins(
         if prev_el["type"] not in ("paragraph", "list_item"):
             continue
         if _ends_with_terminal_punctuation(prev_el["text"]):
+            continue
+        if starts_like_caption(prev_el["text"]) and _image_below(pages[n], prev_el):
             continue
         if next_el["type"] != "paragraph":
             continue

@@ -48,3 +48,38 @@ def test_a_small_font_table_is_no_figure(tmp_path):
     regions, excluded = figures.detect_figure_regions_with_exclusions(page, 1, pdf)
     assert not [r for r in excluded if r["reason"] == "table_in_figure"]
     assert not [r for r in regions if r["bbox"][3] > 300]  # no region reaches into the table
+
+
+def test_a_shaded_row_with_thin_image_pieces_is_no_panel():
+    """A table row shaded by a filled rect, with its cell borders drawn as
+    thin bitmap pieces: the pieces are no pictures, so the row is no panel
+    (a figure cut out of the table)."""
+    d = _table_and_prose()
+    page = d[0]
+    page.draw_rect(fitz.Rect(60, 220, 540, 240), color=None, fill=(0, 0, 0))
+    piece = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 4), 0)
+    piece.clear_with(128)
+    for x in (230, 300, 400):
+        page.insert_image(fitz.Rect(x, 220, x + 60, 223), pixmap=piece)
+    assert figures.bitmap_panels(page) == []
+    picture = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), 0)
+    picture.clear_with(128)
+    page.draw_rect(fitz.Rect(60, 260, 300, 330), color=None, fill=(0.9, 0.9, 0.9))
+    for x in (70, 180):
+        page.insert_image(fitz.Rect(x, 270, x + 50, 320), pixmap=picture)
+    assert len(figures.bitmap_panels(page)) == 1  # control: real pictures on a panel
+
+
+def test_thin_bitmap_pieces_of_a_cell_border_are_no_images():
+    """Cell-border pieces drawn as 3 pt bitmaps are rules, not pictures:
+    neither script makes an image of them. A small icon still counts."""
+    d = fitz.open()
+    page = d.new_page()
+    piece = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 4), 0)
+    piece.clear_with(128)
+    for x in (230, 300, 400):
+        page.insert_image(fitz.Rect(x, 220, x + 60, 223), pixmap=piece)
+    icon = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), 0)
+    icon.clear_with(64)
+    page.insert_image(fitz.Rect(70, 300, 78, 308), pixmap=icon)
+    assert figures.bitmap_bboxes(page) == [[70.0, 300.0, 78.0, 308.0]]

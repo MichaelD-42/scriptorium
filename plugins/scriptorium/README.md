@@ -19,6 +19,45 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.4
+
+Headings, furniture, lists and tables. Re-run triage: the furniture and
+TOC changes are made there.
+
+- **Headings inside a block**: a heading in any place of a text block (at
+  its end, after the paragraph above it) is split off, not only one at the
+  top. A first line that is a TOC entry is split off in any style. A
+  chapter label line ("Chapter 3") and its title line give the TOC heading
+  "3 Title". A numbered sub-heading the TOC does not list gets its number's
+  dot depth as its level.
+- **Heading levels by size**: sizes a rounding error apart (18.02 and
+  17.98 pt) are one size, so one heading style gets one level.
+- **TOC matching**: a heading hyphenated where it wraps ("Rain-" / "water")
+  matches its TOC entry, and so does a heading with a pictograph after it.
+  Parts labelled `A:` or `C.` are TOC entries of level 1. A date line is
+  no section number, and a page footer on a TOC page is left out before
+  parsing, so it no longer swallows or hides the entries after it.
+- **Furniture**: a running header that names the current chapter (above a
+  thin header rule on most pages) is furniture, also where the rule sits
+  at another x on left and right pages. A footer on every page of one page
+  size is furniture in a document of portrait and landscape pages; logos
+  and other repeated drawings are counted per page size too. A footer line
+  in a block that starts above the band is removed, and a table that holds
+  only furniture lines (a footer laid out as a table) is no table. Figure
+  text leaves out furniture lines a figure region reaches into.
+- **Lists and joins**: the wrapped lines of an item printed "a) text" with
+  a hanging indent stay in the item. A bold line with a plain trailing
+  space counts as bold, so a bold label after a list item's last lines
+  ends the item and a page-break join finds its continuation. A caption
+  above a figure at the end of a page is not joined to the next page's
+  text, and a bold caption is no sub-heading.
+- **Tables across pages**: a continued table whose top rule is open over
+  only some columns stays one table, so it is joined to the page before.
+- **Bitmaps**: a bitmap 5 pt or thinner (a piece of a cell border or a
+  shaded row) is no image, and one under 8 pt on a side does not make a
+  shaded table row a panel. Text in a pictograph font (`marvosym`) is
+  dropped.
+
 ## 0.8.3
 
 Heading and body-size fixes.

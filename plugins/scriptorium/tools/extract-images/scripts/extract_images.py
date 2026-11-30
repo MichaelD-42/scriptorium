@@ -69,6 +69,8 @@ def extract_bitmaps(
     for bbox, load in placements:
         if bbox and any(figures_lib._inside(bbox, p, figures_lib.PANEL_TOLERANCE) for p in panels + (zones or [])):
             continue  # part of a panel or a figure zone, rendered whole
+        if bbox and figures_lib.is_rule_bitmap(bbox):
+            continue
         idx += 1
         try:
             base = load()
@@ -121,6 +123,8 @@ def extract_vector_regions(
     repeated_drawings: list[dict] | None = None,
     content_rect: list[float] | None = None,
     furniture_xrefs: set[int] | None = None,
+    furniture_masked: set[str] | None = None,
+    band_rect: list[float] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Task A5: one image element per surviving figure region (see
     `lib/figures.py`'s `detect_figure_regions_with_exclusions` for the full
@@ -155,7 +159,7 @@ def extract_vector_regions(
         if region.get("zone"):
             element["zone"] = True
         _set_caption_if_found(element, page, bbox)
-        figure_text = figures_lib.figure_text_for_region(page, bbox)
+        figure_text = figures_lib.figure_text_for_region(page, bbox, furniture_masked, band_rect)
         if figure_text:
             element["figure_text"] = figure_text
         found.append(element)
@@ -193,6 +197,7 @@ def main() -> None:
     frame_drawings = furniture.get("frame_drawings", [])
     repeated_drawings = furniture.get("repeated_drawings", [])
     furniture_xrefs = set(furniture.get("image_xrefs", []))
+    furniture_masked = {p["masked"] for p in furniture.get("line_patterns", [])}
     page_roles = furniture_lib.load_page_roles(args.doc)
 
     pdf_path = input_path
@@ -211,6 +216,8 @@ def main() -> None:
         vector_elements, excluded_regions = extract_vector_regions(
             page, page_number, assets_dir, pdf_path, frame_tables, frame_drawings,
             repeated_drawings=repeated_drawings, content_rect=content_rect, furniture_xrefs=furniture_xrefs,
+            furniture_masked=furniture_masked,
+            band_rect=furniture_lib.page_band_rect(furniture, page.rect.width, page.rect.height),
         )
         image_elements = extract_bitmaps(
             fitz_doc, page, page_number, assets_dir, furniture_xrefs, args.ocr_lang, args.tessdata_dir, content_rect,
