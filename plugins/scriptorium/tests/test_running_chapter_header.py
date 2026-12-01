@@ -14,14 +14,14 @@ import paths
 import toc as toc_lib
 from conftest import run_script
 
-CHAPTERS = ["Soil and Compost", "Watering", "Harvest"]
+CHAPTERS = ["Soil and Compost", "Watering", "Harvest", "Storage"]  # the last fills one page
 
 
 def _book(path, mirrored=False):
     d = fitz.open()
     toc = []
     for c, title in enumerate(CHAPTERS, start=1):
-        for p in range(2):
+        for p in range(1 if c == len(CHAPTERS) else 2):
             page = d.new_page()
             page.insert_text((60, 30), f"Chapter {c} {title}", fontsize=9)
             shift = 20 if mirrored and d.page_count % 2 == 0 else 0  # a two-sided layout
@@ -39,7 +39,7 @@ def _book(path, mirrored=False):
 @pytest.mark.parametrize("mirrored", [False, True])
 def test_a_chapter_header_above_the_header_rule_is_furniture_and_the_label_joins_the_title(tmp_project, mirrored):
     _book(tmp_project / "input" / "book.pdf", mirrored)
-    pages = ",".join(str(n) for n in range(1, 7))
+    pages = ",".join(str(n) for n in range(1, 8))
     for script, args in (
         ("pdf-triage/scripts/triage.py", ()),
         ("extract-text/scripts/extract_text.py", ("--pages", pages, "--body-size", "11")),
@@ -47,7 +47,7 @@ def test_a_chapter_header_above_the_header_rule_is_furniture_and_the_label_joins
         result = run_script(script, "--doc", "book", *args, cwd=tmp_project)
         assert result.returncode == 0, result.stderr
     headings, texts = [], []
-    for n in range(1, 7):
+    for n in range(1, 8):
         for e in json.loads(paths.shard_path("book", n, "text").read_text())["elements"]:
             texts.append(e.get("text", ""))
             if e["type"] == "heading":

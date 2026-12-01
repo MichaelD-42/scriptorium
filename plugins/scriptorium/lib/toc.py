@@ -201,8 +201,76 @@ def _page_line_records(page) -> tuple[list[str], list[float]]:
     return lines, ys
 
 
+def _page_row_records(page) -> tuple[list[str], list[float]]:
+    """`_page_line_records`, with the lines of one visual row (tops within
+    SAME_Y_TOLERANCE) joined left to right into one line: a TOC that sets
+    number, title and page number as lines of their own at one y ("1" /
+    "Scope" / "7") gives "1 Scope 7"."""
+    symbol_fonts = glyphs.page_symbol_fonts(page)
+    parts = []
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            text = glyphs.line_text(line, symbol_fonts).strip()
+            if text:
+                parts.append((line["bbox"], text))
+    rows: list[list] = []
+    for bbox, text in sorted(parts, key=lambda part: (part[0][1], part[0][0])):
+        if rows and abs(rows[-1][0][0][1] - bbox[1]) <= SAME_Y_TOLERANCE:
+            rows[-1].append((bbox, text))
+        else:
+            rows.append([(bbox, text)])
+    lines, ys = [], []
+    for row in rows:
+        row.sort(key=lambda part: part[0][0])
+        lines.append(" ".join(text for _bbox, text in row))
+        ys.append(row[0][0][1])
+    return lines, ys
+
+
 def _qualifying_line_count(lines: list[str]) -> int:
     return sum(1 for line in lines if DOT_LEADER_RE.search(line))
+
+
+# A TOC row whose parts are separate lines at one y: a spaced leader
+# (". . . .") before the page number, or a section number first and the
+# page number set at least this share of the page width right of the title.
+SPACED_LEADER_RE = re.compile(r"(\.\s?){3,}$")
+ROW_PAGE_NUMBER_MIN_GAP_FRACTION = 0.15
+
+
+def _qualifying_row_count(page) -> int:
+    """The visual rows (lines whose tops lie within SAME_Y_TOLERANCE, read
+    left to right) that end in a lone page number after a leader, or after
+    a gap when the row starts with a section number: a TOC printed without
+    dot leaders, or with its page numbers as lines of their own."""
+    parts = sorted(
+        ((line["bbox"], "".join(span["text"] for span in line["spans"]).strip())
+         for block in page.get_text("dict").get("blocks", []) if block.get("type") == 0
+         for line in block.get("lines", [])),
+        key=lambda part: (part[0][1], part[0][0]),
+    )
+    rows: list[list] = []
+    for bbox, text in parts:
+        if not text:
+            continue
+        if rows and abs(rows[-1][0][0][1] - bbox[1]) <= SAME_Y_TOLERANCE:
+            rows[-1].append((bbox, text))
+        else:
+            rows.append([(bbox, text)])
+    count = 0
+    for row in rows:
+        row.sort(key=lambda part: part[0][0])
+        if len(row) < 2 or not row[-1][1].isdigit():
+            continue
+        before = " ".join(text for _bbox, text in row[:-1])
+        gap = row[-1][0][0] - row[-2][0][2]
+        if SPACED_LEADER_RE.search(before) or (
+            NUMBER_PREFIX_RE.match(before) and gap >= ROW_PAGE_NUMBER_MIN_GAP_FRACTION * page.rect.width
+        ):
+            count += 1
+    return count
 
 
 def _is_continuation_page(lines: list[str], qualifying: int) -> bool:
@@ -221,16 +289,18 @@ def find_printed_toc_pages(document) -> list[int]:
     page are skipped (a title/cover page); the run stops at the first page
     after that point that doesn't qualify -- a TOC is always near the front
     and contiguous, never resuming after a gap, and a qualifying-looking page
-    outside the front-of-document bound is never treated as one. Once the
+    outside the front-of-document bound never starts one (a TOC that started
+    inside it may run on past it). Once the
     run has started, a page directly after a TOC page also qualifies as a
     continuation page (fix wave I2, see CONTINUATION_MIN_QUALIFYING_LINES)."""
     toc_pages = []
     started = False
-    search_limit = min(document.page_count, TOC_SEARCH_MAX_PAGES)
-    for page_number in range(1, search_limit + 1):
+    for page_number in range(1, document.page_count + 1):
+        if not started and page_number > TOC_SEARCH_MAX_PAGES:
+            break  # a TOC starts near the front; once started, it may run on
         page = document[page_number - 1]
         lines = _page_lines(page)
-        qualifying = _qualifying_line_count(lines)
+        qualifying = max(_qualifying_line_count(lines), _qualifying_row_count(page))
         if qualifying >= MIN_QUALIFYING_LINES:
             started = True
             toc_pages.append(page_number)
@@ -446,7 +516,7 @@ def parse_printed_toc_with_unparsed(document, toc_pages: list[int], skip_line=No
     unparsed: list[str] = []
     for page_number in toc_pages:
         page = document[page_number - 1]
-        lines, ys = _page_line_records(page)
+        lines, ys = _page_row_records(page)
         if skip_line is not None:
             kept = [(text, y) for text, y in zip(lines, ys) if not skip_line(text, y / page.rect.height)]
             lines, ys = [text for text, _y in kept], [y for _text, y in kept]

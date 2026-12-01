@@ -1621,10 +1621,12 @@ def toc_deep_heading_level(text: str, max_size: float, body_size: float, toc_loo
     FALLBACK_MAX_LEVELS) when the depth is greater than the deepest TOC
     level, an ancestor number ("2.1.1", "2.1" or "2") is a TOC entry's,
     the text is heading-shaped (`_is_heading_shaped`) and at least body
-    size. Else None. The TOC numbers are read back from `toc_lookup`'s
+    size (both rounded to HEADING_SIZE_DECIMALS). Else None. The TOC numbers are read back from `toc_lookup`'s
     keys, which are each entry's "number title" text."""
     number = toc_lib.section_number(text)
-    if number is None or body_size <= 0 or max_size < body_size or not _is_heading_shaped(text):
+    # Rounded like heading sizes: a 9.97 pt heading over 10 pt body is body size.
+    too_small = round(max_size, HEADING_SIZE_DECIMALS) < round(body_size, HEADING_SIZE_DECIMALS)
+    if number is None or body_size <= 0 or too_small or not _is_heading_shaped(text):
         return None
     parts = number.rstrip(".").split(".")
     if len(parts) <= max(toc_lookup.values(), default=0):

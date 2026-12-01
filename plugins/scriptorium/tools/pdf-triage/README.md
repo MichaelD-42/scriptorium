@@ -142,7 +142,12 @@ Also writes `work/<doc-name>/toc.json`:
    (follow-up R15). A part labelled by a capital letter (`A: Title 4`,
    `C. Title .... 6`) is an entry of level 1, with the label as its
    `number`. A number that starts an entry has dotted parts of at most 3
-   digits, so a date line (`12.03.2026`) is none. A leader is a run of 2 or more dots. The first TOC page needs at least 15
+   digits, so a date line (`12.03.2026`) is none. A leader is a run of 2 or more dots. A row whose number, title and page number are separate lines at one y
+   (tops within 3 pt) is read as one line, left to right. Such a row also
+   counts toward the 15 when it ends in a page number after a spaced
+   leader (`. . .`), or starts with a section number and has a gap of at
+   least 15% of the page width before its page number. A TOC must start in
+   the first 20 pages, but once started it runs on past them. The first TOC page needs at least 15
    dot-leader lines; a page directly after a TOC page also counts when it
    has at least 3 dot-leader lines and its dot-leader plus number-only
    lines are at least 30% of its lines (a short last TOC page).

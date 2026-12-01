@@ -152,7 +152,8 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
     (`_edge_rules`, page-height fractions): a line that is always above the
     header rule (below the footer rule) needs only
     LINE_PATTERN_MIN_PAGE_COUNT pages, so a running header that names the
-    current chapter is furniture too. A line on LINE_PATTERN_MIN_PAGE_FRACTION
+    current chapter is furniture too, and such a header line on one page
+    only when its top lies within EDGE_RULE_Y_TOLERANCE of a kept one's. A line on LINE_PATTERN_MIN_PAGE_FRACTION
     of the pages of one page size (LINE_PATTERN_MIN_SIZE_GROUP_PAGES or
     more) is furniture as well.
 
@@ -235,6 +236,24 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
                     "y_max": round(max(entry["y_maxs"]), 4),
                     "page_count": matched_page_count,
                 }
+            )
+            kept_occurrences[(masked, edge)] = entry
+
+    # A running header on one page only (a section that fills one page) is
+    # furniture when it sits above the header rule at the top of a kept one.
+    # Top edge only: a one-page line at the footer's y is a cover page's notice.
+    running_tops = [
+        min(entry["y_mins"]) for (_m, edge), entry in kept_occurrences.items()
+        if edge == "top" and entry["beyond_rule"]
+    ]
+    for (masked, edge), entry in sorted(occurrences.items()):
+        if (masked, edge) in kept_occurrences or edge != "top" or not entry["beyond_rule"]:
+            continue
+        top = min(entry["y_mins"])
+        if any(abs(top - y) <= EDGE_RULE_Y_TOLERANCE for y in running_tops):
+            line_patterns.append(
+                {"masked": masked, "edge": edge, "y_min": round(top, 4),
+                 "y_max": round(max(entry["y_maxs"]), 4), "page_count": len(entry["pages"])}
             )
             kept_occurrences[(masked, edge)] = entry
 

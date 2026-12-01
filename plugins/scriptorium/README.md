@@ -19,6 +19,25 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.11
+
+Contents pages and running headers no longer come out as headings.
+
+- **Contents without dot leaders**: a contents page that sets number,
+  title and page number as separate pieces on one row, with a spaced
+  leader (". . .") or only a wide gap before the page number, is found
+  as a contents page and parsed. Before, it was read as body text, and
+  each of its rows came out as a heading.
+- **Long contents**: a contents run that starts near the front goes on
+  past the front-of-document bound (20 pages) until it ends.
+- **Deep headings at body size**: a numbered heading deeper than the
+  contents lists counts as body size when its font size rounds to the
+  body size (9.97 pt over 10 pt). Before, it was dropped as too small.
+- **Running header of a one-page section**: a header line above the
+  header rule that names the current section is furniture even when it
+  is on one page only, if it sits at the y of a running header found on
+  other pages. Before, it needed 2 pages and came out as a heading.
+
 ## 0.8.10
 
 Paragraphs across a page break.
