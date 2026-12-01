@@ -70,8 +70,12 @@ document.
     font named Medium/Md/SemiBold/...) at body size or larger, at most 10
     words and not ending a sentence, is a heading one level below the
     smallest size-ranked level (a coloured subheading). A one-row block
-    with a section number, a little larger than the body but no
-    candidate, is a heading at its number's dot depth; a one-row,
+    with a dotted section number and a title (`2.1 Title`), a little
+    larger than the body but no candidate, is a heading at its number's
+    dot depth (a footer or table cell opening with a bare number, or a
+    number standing alone, is not; with a TOC, a bold `2.1.3 Title` row is
+    a sub-heading even at body size, and a number stays with its title on
+    its row when the block is cut at headings); a one-row,
     heading-shaped paragraph numbered deeper than all of those, under one
     of them, is a heading at its depth even at body size.
 - Follow-up R31: characters on a bitmap panel are left out of table cell
@@ -222,7 +226,13 @@ document.
   German column beside its English one), the band is read column by
   column, left first (`lib/elements.py`'s `column_bands`), and every block
   in it wraps at its column's right edge. A heading alone on its row ends
-  the band.
+  the band. A block set half a line higher than its twin in the other
+  column still stands beside it. A one-row, heading-shaped block beside a
+  heading in the other column, about as tall, is a heading at that
+  heading's level (its translation). A bullet takes a block below it as
+  its wrapped line only where the block starts within a hanging indent of
+  the bullet's marker; a label set flush right below it stays its own
+  paragraph.
 - A figure inside a table cell (a chart set in a layout table) keeps its
   labels: the table is read again without them, and a row left empty is
   dropped.

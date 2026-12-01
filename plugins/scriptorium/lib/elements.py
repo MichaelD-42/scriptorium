@@ -82,9 +82,11 @@ COLUMN_Y_TOLERANCE = 2.0  # pt
 
 
 # A bitmap whose OCR words (`figure_text`, at least TABLE_PICTURE_MIN_WORDS)
-# and a table's words cover each other at least this well is a picture of
-# that table: a vision body transcribes it as the table.
-TABLE_PICTURE_MIN_MATCH = 0.9
+# all appear in a table on the page, and whose OCR text holds at least this
+# share of the table's words, is a picture of that table: a vision body
+# transcribes it as the table. A table missing a word of the picture (a
+# header row) keeps the picture.
+TABLE_PICTURE_MIN_MATCH = 0.9  # of the table's words in the OCR text; every OCR word must be in the table
 TABLE_PICTURE_MIN_WORDS = 4
 WORD_RE = re.compile(r"\w+")
 
@@ -104,7 +106,7 @@ def drop_table_pictures(elements: list[dict]) -> tuple[list[dict], int]:
     for e in elements:
         words = WORD_RE.findall((e.get("figure_text") or "").lower()) if e.get("kind") == "bitmap" else []
         if len(words) >= TABLE_PICTURE_MIN_WORDS and any(
-            cover(words, set(t)) >= TABLE_PICTURE_MIN_MATCH and cover(t, set(words)) >= TABLE_PICTURE_MIN_MATCH
+            cover(words, set(t)) == 1.0 and cover(t, set(words)) >= TABLE_PICTURE_MIN_MATCH
             for t in tables
         ):
             continue
@@ -120,7 +122,8 @@ def column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=None) -
     Only a page with two items side by side, COLUMN_GAP_MAX_FRACTION apart
     (a label far left of its value is no column), has bands. A band is a
     run of y-sorted items that each lie in one half of the text width, each
-    with an item of the other half beside it (overlapping in y), inside the
+    with an item of the other half beside it (overlapping in y, or within
+    half the lower one's height: a label set a little higher), inside the
     band's height, or one `continues(item, last)` accepts after the band's
     last item on its side (a longer German list). Its left and right items
     are each in y order. An item across the middle, or alone on its row (a
@@ -144,10 +147,11 @@ def column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=None) -
         if not sa or not sb or sa == sb:
             return False
         lb, rb = (a, b) if sa == "L" else (b, a)
-        return (
-            (not close or rb[0] - lb[2] <= gap)
-            and a[1] < b[3] - COLUMN_Y_TOLERANCE and b[1] < a[3] - COLUMN_Y_TOLERANCE
-        )
+        if close:
+            return rb[0] - lb[2] <= gap and a[1] < b[3] - COLUMN_Y_TOLERANCE and b[1] < a[3] - COLUMN_Y_TOLERANCE
+        # A label set half a line higher than its twin is still beside it.
+        reach = 0.5 * min(a[3] - a[1], b[3] - b[1])
+        return a[1] < b[3] + reach and b[1] < a[3] + reach
 
     order = sorted(range(len(items)), key=lambda i: boxes[i][1] if boxes[i] else 0)
     if not any(beside(boxes[i], boxes[j], close=True) for i in order for j in order if i != j):

@@ -19,6 +19,29 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.7
+
+Fixes for regressions in 0.8.6.
+
+- **Labels under a bullet**: a label set flush right below a bullet (a
+  requirement ID) is its own paragraph again. 0.8.6 joined it to the
+  bullet as a wrapped line; now a block below a bullet wraps it only where
+  it starts within a hanging indent of the marker.
+- **Numbered headings**: only a dotted number with a title (`2.1 Title`)
+  makes a heading by its number, with or without a TOC. A footer, table
+  cell or formula opening with a bare number ("7 Garden plan") was an H1,
+  and a bold number alone on its row was split off its title as a
+  heading of its own. A bold `2.1.3 Title` row at body size, in a
+  document with a TOC that does not list it, is now a sub-heading at its
+  number's depth, also where PyMuPDF set it in one block with its body.
+- **Translated headings**: a heading in the English column beside a
+  German heading takes the German heading's level. 0.8.6 left it at the
+  deepest level. A block set half a line higher than its twin still pairs
+  with it.
+- **Table pictures**: a bitmap of a table is dropped only when every word
+  in it is in the table. A table read without its header row keeps the
+  picture.
+
 ## 0.8.6
 
 Bilingual pages, numbered headings without a TOC, figures by tables.

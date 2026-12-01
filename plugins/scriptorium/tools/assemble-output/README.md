@@ -28,8 +28,8 @@ The one place all three extraction tiers converge. Three scripts:
    touched.
    Each page's elements are then read column by column where text columns
    stand side by side (`order_column_bands`), and a bitmap image whose OCR
-   text and a table on the page match each other at least 90% both ways
-   is dropped as a picture of that table (counted as
+   text holds at least 90% of a table's words on the page, every OCR word
+   in that table, is dropped as a picture of that table (counted as
    `table_pictures_removed`).
    This rule is not the one `extract-text` uses, on purpose. `extract-text`
    removes a line only when its block lies in the band and the line matches

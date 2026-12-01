@@ -148,3 +148,22 @@ def test_a_second_line_on_the_items_own_row_stays_in_the_item():
     ]
     items = extract_text.parse_block_list_items(lines, [454.0], right_edge=810.0)
     assert [(e["type"], e["text"]) for e in items] == [("list_item", "New chapter on the care of roses and herbs in the garden.")]
+
+
+def test_a_label_flush_right_below_an_item_is_no_wrapped_line():
+    """An ID label printed flush right above the next item."""
+    item = [_line("- Rosen im Beet am", [99, 86, 317, 99])]
+    label = [_line("[ID: GARDEN_0031]", [417, 102, 522, 114])]
+    blocks = [({"bbox": item[0]["bbox"], "lines": item}, item), ({"bbox": label[0]["bbox"], "lines": label}, label)]
+    elements = extract_text.merge_list_and_paragraph_blocks(
+        blocks, body_size=10.0, toc_lookup={}, heading_size_ranks={}, list_level_lookup=[99.0],
+    )
+    assert [(e["type"], e["text"]) for e in elements] == [("list_item", "Rosen im Beet am"), ("paragraph", "[ID: GARDEN_0031]")]
+
+
+def test_a_translation_set_a_little_higher_still_pairs_with_its_source():
+    """The English label ends just above its German twin's top."""
+    de1, en1 = _box(43, 100, 416, 130), _box(436, 100, 808, 128)
+    de2, en2 = _box(43, 150, 200, 162), _box(436, 137, 600, 149)
+    de3, en3 = _box(43, 170, 416, 200), _box(436, 170, 808, 198)
+    assert elements_lib.order_column_bands([de1, en1, en2, de2, de3, en3]) == [de1, de2, de3, en1, en2, en3]

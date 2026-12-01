@@ -955,12 +955,13 @@ ITEM_WRAP_MAX_GAP_RATIO = 0.5
 
 def _wraps_open_item(item: dict, elements: list[dict], kept_lines: list[dict], body_size: float) -> bool:
     """`kept_lines` (a block of its own) continue `item`, the last element:
-    the item ends mid-sentence, and the block starts right below it, right
-    of its marker."""
+    the item ends mid-sentence, and the block starts right below it, at a
+    hanging indent from its marker (HANGING_INDENT_MAX_RATIO): a label set
+    flush right under the item is no wrapped line."""
     first = kept_lines[0]["bbox"]
     return (
         bool(elements) and elements[-1] is item and not _ends_sentence(item["text"])
-        and first[0] > item["bbox"][0] + LIST_MARKER_X_TOLERANCE
+        and LIST_MARKER_X_TOLERANCE < first[0] - item["bbox"][0] <= HANGING_INDENT_MAX_RATIO * body_size
         and abs(first[1] - item["bbox"][3]) <= ITEM_WRAP_MAX_GAP_RATIO * body_size
     )
 
@@ -1030,12 +1031,21 @@ def _line_style(line: dict) -> tuple:
     return line["bold"], round(line["max_size"], 1), bool(line.get("accent"))
 
 
+# A section number with nothing after it ("6.1.3").
+NUMBER_ONLY_RE = re.compile(r"\d+(\.\d+)*\.?")
+
+
 def style_runs(lines: list[dict]) -> list[list[dict]]:
     """`lines` cut into runs of consecutive lines of one style (bold, size,
-    accent)."""
+    accent). A section number alone on its line stays in one run with the
+    next line on its row, its title, whatever their styles."""
     runs: list[list[dict]] = []
     for line in lines:
-        if runs and _line_style(runs[-1][-1]) == _line_style(line):
+        prev = runs[-1][-1] if runs else None
+        if prev and (
+            _line_style(prev) == _line_style(line)
+            or (NUMBER_ONLY_RE.fullmatch(prev["text"].strip()) and _same_visual_line(prev["bbox"], line["bbox"]))
+        ):
             runs[-1].append(line)
         else:
             runs.append([line])
@@ -1443,7 +1453,7 @@ def document_heading_size_ranks(
                     text, max_size, body_size, all(_same_visual_line(line["bbox"], lines[0]["bbox"]) for line in lines[1:])
                 ):
                     # Collected for `promote_deep_numbered_headings`.
-                    heading_numbers.add(toc_lib.section_number(text).rstrip("."))
+                    heading_numbers.add(_titled_number(text).rstrip("."))
     ranked = sorted(sizes, reverse=True)
     return {size: min(i + 1, FALLBACK_MAX_LEVELS) for i, size in enumerate(ranked)}
 
@@ -1514,11 +1524,21 @@ def _is_heading_shaped(text: str) -> bool:
 
 def plain_numbered_heading_level(text: str, max_size: float, body_size: float, single_line: bool) -> int | None:
     """No TOC: a plain numbered heading on one row, a little larger than
-    the body, is a heading at its number's dot depth."""
-    number = toc_lib.section_number(text) if single_line and max_size > body_size else None
+    the body, is a heading at its number's dot depth (`_titled_number`)."""
+    number = _titled_number(text) if single_line and max_size > body_size else None
     if number and _is_heading_shaped(text):
         return min(toc_lib._level_from_number(number), FALLBACK_MAX_LEVELS)
     return None
+
+
+def _titled_number(text: str) -> str | None:
+    """The dotted section number ("2.1.3", never a bare "6") that starts
+    `text` when a title with letters follows it: a page footer "7 Garden
+    ...", a table cell "3 2,0 ..." or a bare "6.1.1" is no heading."""
+    number = toc_lib.section_number(text)
+    if not number or "." not in number.rstrip("."):
+        return None
+    return number if re.search(r"[^\W\d_]", text.strip()[len(number):]) else None
 
 
 # A paragraph at most this many body sizes high is one row.
@@ -1536,13 +1556,43 @@ def promote_deep_numbered_headings(elements: list[dict], heading_numbers: set[st
     for el in elements:
         if el["type"] != "paragraph" or el["bbox"][3] - el["bbox"][1] > ONE_ROW_MAX_HEIGHT_RATIO * body_size:
             continue
-        number = toc_lib.section_number(el["text"])
+        number = _titled_number(el["text"])
         parts = number.rstrip(".").split(".") if number else []
         if (
             len(parts) > deepest and _is_heading_shaped(el["text"])
             and any(".".join(parts[:k]) in heading_numbers for k in range(1, len(parts)))
         ):
             el.update(type="heading", level=min(len(parts), FALLBACK_MAX_LEVELS))
+
+
+# A twin line's height may differ from its heading's by this much.
+TWIN_HEADING_HEIGHT_TOLERANCE = 2.0  # pt
+
+
+def adopt_twin_heading_levels(elements: list[dict], body_size: float) -> None:
+    """A translated title in the next column (an English section title
+    beside its German heading): a one-row, heading-shaped paragraph or
+    sub-heading right of a heading, on its row and as high
+    (TWIN_HEADING_HEIGHT_TOLERANCE), is a sub-heading at that heading's
+    level."""
+    headings = [e for e in elements if e["type"] == "heading" and not e.get("sub_heading")]
+    for el in elements:
+        if el["type"] not in ("paragraph", "heading") or (el["type"] == "heading" and not el.get("sub_heading")):
+            continue
+        x0, y0, _x1, y1 = el["bbox"]
+        if y1 - y0 > ONE_ROW_MAX_HEIGHT_RATIO * body_size or not _is_heading_shaped(el["text"]):
+            continue
+        twin = next(
+            (
+                h for h in headings
+                if h["bbox"][2] < x0 and abs((h["bbox"][3] - h["bbox"][1]) - (y1 - y0)) <= TWIN_HEADING_HEIGHT_TOLERANCE
+                and min(y1, h["bbox"][3]) - max(y0, h["bbox"][1]) >= 0.5 * (y1 - y0)
+            ),
+            None,
+        )
+        if twin is not None:
+            # A sub-heading: the TOC lists only the source title.
+            el.update(type="heading", level=twin["level"], sub_heading=True)
 
 
 def toc_deep_heading_level(text: str, max_size: float, body_size: float, toc_lookup: dict[str, int]) -> int | None:
@@ -1573,7 +1623,9 @@ def is_sub_heading_candidate(kept_lines: list[dict], body_size: float) -> bool:
     and larger than body size or underlined (`mark_underlined_lines`), or
     in any weight when numbered and larger than body size or at
     LARGE_HEADING_SIZE_RATIO times body size. Plain bold at body size stays
-    a paragraph: that is the label of a label/value list."""
+    a paragraph: that is the label of a label/value list. "Numbered" is a
+    dotted number with a title (`_titled_number`): a footer, table cell or
+    formula opening with a bare number is not; a number alone is none."""
     if not kept_lines or body_size <= 0:
         return False
     if not all(_same_visual_line(line["bbox"], kept_lines[0]["bbox"]) for line in kept_lines[1:]):
@@ -1582,10 +1634,12 @@ def is_sub_heading_candidate(kept_lines: list[dict], body_size: float) -> bool:
     size = max(line["max_size"] for line in kept_lines)
     if not _is_heading_shaped(text) or elements_lib.starts_like_caption(text):
         return False
-    if size >= LARGE_HEADING_SIZE_RATIO * body_size or (size > body_size and toc_lib.section_number(text)):
+    if NUMBER_ONLY_RE.fullmatch(text.strip()):
+        return False  # a number alone on its row: its title is the next block
+    if size >= LARGE_HEADING_SIZE_RATIO * body_size or (size > body_size and _titled_number(text)):
         return True
     bold = any(line["bold"] for line in kept_lines)
-    return bold and (size > body_size or any(line.get("underlined", False) for line in kept_lines))
+    return bold and (size > body_size or bool(_titled_number(text)) or any(line.get("underlined", False) for line in kept_lines))
 
 
 def mark_underlined_lines(page, text_blocks: list[dict]) -> None:
@@ -1867,6 +1921,7 @@ def main() -> None:
         resolve_sub_heading_levels(
             page_elements, next((e["level"] for e in reversed(toc_entries) if e["page"] < page_number), None)
         )
+        adopt_twin_heading_levels(page_elements, ranking_body_size or body_size)
 
         shard_path = paths.shard_path(args.doc, page_number, "text")
         # No text but furniture, no table, no figure: a blank page, not a dropped one.

@@ -190,3 +190,67 @@ def test_deeper_numbered_headings_at_body_size_follow_a_found_heading(tmp_projec
     assert [(e["text"], e["level"]) for e in elements if e["type"] == "heading"] == [("1.2.1.1 Seeds and cuttings", 4)]
     paragraphs = {e["text"] for e in elements if e["type"] == "paragraph"}
     assert {"1.2.1.2 Water the seedlings every morning.", "7.3.2.1 Tools on loan"} <= paragraphs
+
+
+def test_a_bare_number_or_a_number_alone_is_no_numbered_heading(tmp_project):
+    """No TOC. A footer "7 Garden plan ..." and a table cell "3 2,0 ..."
+    start with a bare number; "1.3.1" stands alone, its title in the next
+    block. None of them is a heading by its number."""
+    d = fitz.open()
+    page = d.new_page()
+    page.insert_text((71, 80), "1.2.1", fontsize=12)
+    page.insert_text((107, 80), "Soil for the herb bed", fontsize=12)
+    page.insert_text((71, 110), "Mix sand into the soil before planting the herbs.", fontsize=10)
+    page.insert_text((71, 140), "3 2,0 Water per bed", fontsize=12)
+    page.insert_text((71, 170), "1.3.1", fontsize=12)
+    page.insert_text((71, 230), "Keep the paths free of weeds all summer long.", fontsize=10)
+    page.insert_text((71, 800), "7 Garden plan | Version 2", fontsize=12)
+    d.save(tmp_project / "input" / "beds.pdf")
+    for script, args in (
+        ("pdf-triage/scripts/triage.py", ()),
+        ("extract-text/scripts/extract_text.py", ("--pages", "1", "--body-size", "10")),
+    ):
+        result = run_script(script, "--doc", "beds", *args, cwd=tmp_project)
+        assert result.returncode == 0, result.stderr
+    elements = json.loads(paths.shard_path("beds", 1, "text").read_text())["elements"]
+    assert [e["text"] for e in elements if e["type"] == "heading"] == ["1.2.1 Soil for the herb bed"]
+
+
+def test_a_title_beside_its_heading_takes_its_level():
+    heading = {"type": "heading", "level": 2, "text": "2.1 Pflege der Beete", "bbox": [43, 134, 261, 148]}
+    twin = {"type": "heading", "level": 6, "sub_heading": True, "text": "Care of the Beds", "bbox": [437, 134, 616, 148]}
+    label = {"type": "paragraph", "text": "Information", "bbox": [437, 166, 515, 180]}
+    body = {"type": "paragraph", "text": "The beds are dug in spring.", "bbox": [437, 197, 808, 238]}
+    elements = [heading, twin, label, body]
+    extract_text.adopt_twin_heading_levels(elements, 12.0)
+    assert (twin["type"], twin["level"], twin["sub_heading"]) == ("heading", 2, True)
+    assert label["type"] == "paragraph" and body["type"] == "paragraph"
+
+
+def _row(text, size=10.0, bold=False, x0=57.0):
+    return {"text": text, "masked": text, "bbox": [x0, 154.0, x0 + 6 * len(text), 170.0], "max_size": size, "bold": bold}
+
+
+def test_a_line_with_a_bare_number_is_no_sub_heading():
+    """A footer, a table cell or a formula opening with a bare number, a
+    hair above body size, is no sub-heading; neither is a bold number
+    standing alone on its row."""
+    for line in (_row("7 Garden plan | Version 2", 10.01), _row("3 2,0 Water per bed", 10.01), _row("1.3.1", 12.0, bold=True)):
+        assert not extract_text.is_sub_heading_candidate([line], 10.0), line["text"]
+    assert extract_text.is_sub_heading_candidate([_row("1.3.1", 12.0, bold=True), _row("Care of the herb bed", 10.0, True, 93.0)], 10.0)
+    assert extract_text.is_sub_heading_candidate([_row("1.3.1 Care of the herb bed", 10.5)], 10.0)
+
+
+def test_a_number_and_its_title_on_one_row_are_one_heading_above_the_body():
+    """PyMuPDF set the number, its title and the body in one block; the
+    number is set a size apart from its title."""
+    lines = [
+        _row("1.3.1", 12.0, bold=True),
+        _row("Care of the herb bed", 10.0, True, 93.0),
+        {**_row("Cut the herbs back in autumn and cover the bed.", 10.0, x0=57.0), "bbox": [57.0, 172.0, 400.0, 186.0]},
+    ]
+    pieces = extract_text.split_heading_runs([({"bbox": [57.0, 154.0, 400.0, 186.0], "lines": lines}, lines)], 10.0, {"1 garden": 1}, {})
+    assert [[line["text"] for line in piece] for _, piece in pieces] == [
+        ["1.3.1", "Care of the herb bed"],
+        ["Cut the herbs back in autumn and cover the bed."],
+    ]
