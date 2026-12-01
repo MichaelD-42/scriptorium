@@ -496,9 +496,13 @@ def get_toc(document) -> list[dict]:
 _TRAILING_PUNCT_RE = re.compile(r"[\s.:;,\-–—]+$")
 
 
+_QUOTE_FOLD = str.maketrans({c: '"' for c in "„“”«»″"} | {c: "'" for c in "‚‘’‹›′"})
+
+
 def normalize_toc_text(text: str) -> str:
-    """Case-fold, collapse internal whitespace to a single space, and strip
-    trailing punctuation -- the one normalization every "does this printed
+    """Case-fold, fold quote styles, drop symbol glyphs, collapse internal
+    whitespace to a single space, and strip trailing punctuation -- the
+    one normalization every "does this printed
     text match this TOC entry" comparison in this codebase uses (Task A4's
     heading-classification match against toc.json). Picked once, here, so
     nothing duplicates it: a candidate heading block's own text and a TOC
@@ -506,7 +510,11 @@ def normalize_toc_text(text: str) -> str:
     through this same function before being compared for equality."""
     # A pictograph ("Requirement ☝") is no part of the title: the body text
     # layer may draw it from a pictograph font that is dropped (glyphs).
-    text = "".join(ch for ch in text if unicodedata.category(ch) != "So")
+    # A symbol font's glyph decodes to a private-use code ("Co") on one side
+    # and to an arrow on the other.
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("So", "Co") and not "\u2190" <= ch <= "\u21ff")
+    # Straight quotes in the TOC, typographic ones in the body.
+    text = text.translate(_QUOTE_FOLD)
     # A heading hyphenated where it wraps ("Rain-" / "water") matches its
     # TOC entry ("Rainwater"); a real hyphen is dropped on both sides alike.
     text = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", "", text)

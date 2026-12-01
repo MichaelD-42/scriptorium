@@ -19,6 +19,15 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.8
+
+- **TOC match across quote styles and symbol glyphs**: a heading printed
+  with typographic quotes („...“) matches its TOC entry printed with
+  straight ones, and a symbol font's arrow (a private-use code on one
+  side, "→" on the other) no longer breaks the match. Both extract-text's
+  TOC lookup and the `toc_headings_match` gate use this match, so such a
+  heading is found and no longer reported missing.
+
 ## 0.8.7
 
 Fixes for regressions in 0.8.6.

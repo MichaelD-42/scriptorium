@@ -64,3 +64,11 @@ def test_a_heading_hyphenated_at_its_wrap_matches_its_toc_entry():
     printed = "5.2.1 Rain-water tanks in the garden"
     assert toc.normalize_toc_text(printed) == toc.normalize_toc_text("5.2.1 Rainwater tanks in the garden")
     assert toc.normalize_toc_text("Tool-shed") == toc.normalize_toc_text("Tool-shed")
+
+
+def test_quotes_and_arrow_glyphs_do_not_break_a_toc_match():
+    # The TOC prints straight quotes, the body German ones; a symbol font's
+    # arrow is a private-use code in one and "→" in the other.
+    assert toc.normalize_toc_text('3.1 Zone "Hedge"') == toc.normalize_toc_text("3.1 Zone „Hedge“")
+    assert toc.normalize_toc_text("3.2 Gate 'north'") == toc.normalize_toc_text("3.2 Gate ‚north‘")
+    assert toc.normalize_toc_text("4.1 Shed  path") == toc.normalize_toc_text("4.1 Shed → path")
