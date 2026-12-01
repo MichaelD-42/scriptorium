@@ -482,8 +482,10 @@ def apply_page_break_joins(
     x-tolerance check uses its `text_x` (where its text starts, after the
     marker; written by `extract_text.py`'s `list_item_text_x`), because a
     continuation line is printed at the text indent, not at the marker.
-    An element without `text_x` (a paragraph, or a list item from an older
-    shard) uses `bbox[0]`, as before.
+    A paragraph with a hanging indent has `text_x` too: where its wrapped
+    lines start (`paragraph_wrap_x`); it goes on at that x or at its own
+    left edge. An element without `text_x` (a flush paragraph, or an
+    element from an older shard) uses `bbox[0]`.
 
     With `page_heights` (and `furniture`, `page_widths`), the join partners
     skip a header or footer element that leaked past furniture removal
@@ -515,36 +517,53 @@ def apply_page_break_joins(
                     open_table = prev_el
             continue
 
-        if prev_el["type"] not in ("paragraph", "list_item"):
+        # German beside English at the page foot and the next page's head:
+        # each column goes on in its own column.
+        tail_runs, head_runs = column_bands(prev_body), column_bands(next_body)
+        if tail_runs and head_runs and tail_runs[-1][0] == "band" and head_runs[0][0] == "band":
+            for side in (1, 2):
+                _join_paragraphs(pages, n, n_next, tail_runs[-1][side][-1], head_runs[0][side][0])
             continue
-        if _ends_with_terminal_punctuation(prev_el["text"]):
-            continue
-        if starts_like_caption(prev_el["text"]) and _image_below(pages[n], prev_el):
-            continue
-        if next_el["type"] != "paragraph":
-            continue
-        if "bbox" in prev_el and "bbox" in next_el:
-            # Follow-up R27: a label/value row continues only in its value
-            # column ("To Be" | "Selected"); the body after it is not the row.
-            join_x = prev_el.get("row_value_x", prev_el.get("text_x", prev_el["bbox"][0]))
-            if abs(next_el["bbox"][0] - join_x) > JOIN_X_TOLERANCE:
-                continue
-        elif not next_el["text"][:1].islower():
-            # An ocr/vision element has no bbox, so no x check: only a
-            # lowercase start says the sentence goes on.
-            # shortcut: misses a continuation that starts with a capitalised noun (German); upgrade if graders tag split_paragraph on such pages.
-            continue
+        _join_paragraphs(pages, n, n_next, prev_el, next_el)
 
-        prev_el["text"] = join_text(prev_el["text"], next_el["text"])
-        prev_el["pages"] = [n, n_next]
-        if "bbox" in prev_el and "bbox" in next_el:
-            prev_el["bbox"] = [
-                min(prev_el["bbox"][0], next_el["bbox"][0]),
-                min(prev_el["bbox"][1], next_el["bbox"][1]),
-                max(prev_el["bbox"][2], next_el["bbox"][2]),
-                max(prev_el["bbox"][3], next_el["bbox"][3]),
-            ]
-        pages[n_next]["elements"] = [el for el in pages[n_next]["elements"] if el is not next_el]
+
+def _join_paragraphs(pages: dict[int, dict], n: int, n_next: int, prev_el: dict, next_el: dict) -> bool:
+    """One paragraph page-break join (see `apply_page_break_joins`): when
+    `next_el` continues `prev_el`, append its text to `prev_el` and drop it
+    from page `n_next`. True when joined."""
+    if prev_el["type"] not in ("paragraph", "list_item"):
+        return False
+    if _ends_with_terminal_punctuation(prev_el["text"]):
+        return False
+    if starts_like_caption(prev_el["text"]) and _image_below(pages[n], prev_el):
+        return False
+    if next_el["type"] != "paragraph":
+        return False
+    if "bbox" in prev_el and "bbox" in next_el:
+        # Follow-up R27: a label/value row continues only in its value
+        # column ("To Be" | "Selected"); the body after it is not the row.
+        join_x = prev_el.get("row_value_x", prev_el.get("text_x", prev_el["bbox"][0]))
+        # A hanging paragraph (`text_x` past its edge) may go on at either x.
+        hanging_x = prev_el["bbox"][0] if prev_el["type"] == "paragraph" and "row_value_x" not in prev_el else join_x
+        if min(abs(next_el["bbox"][0] - join_x), abs(next_el["bbox"][0] - hanging_x)) > JOIN_X_TOLERANCE:
+            return False
+    elif not next_el["text"][:1].islower():
+        # An ocr/vision element has no bbox, so no x check: only a
+        # lowercase start says the sentence goes on.
+        # shortcut: misses a continuation that starts with a capitalised noun (German); upgrade if graders tag split_paragraph on such pages.
+        return False
+
+    prev_el["text"] = join_text(prev_el["text"], next_el["text"])
+    prev_el["pages"] = [n, n_next]
+    if "bbox" in prev_el and "bbox" in next_el:
+        prev_el["bbox"] = [
+            min(prev_el["bbox"][0], next_el["bbox"][0]),
+            min(prev_el["bbox"][1], next_el["bbox"][1]),
+            max(prev_el["bbox"][2], next_el["bbox"][2]),
+            max(prev_el["bbox"][3], next_el["bbox"][3]),
+        ]
+    pages[n_next]["elements"] = [el for el in pages[n_next]["elements"] if el is not next_el]
+    return True
 
 
 def _column_count(table: dict) -> int:

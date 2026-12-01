@@ -6,6 +6,7 @@ import argparse
 import itertools
 import json
 import math
+import re
 import sys
 import unicodedata
 from collections import Counter
@@ -135,6 +136,12 @@ def classify_page(page) -> dict:
     }
 
 
+def _folio_free(masked: str) -> str:
+    """A furniture key without a page number at its start or end, where it
+    stands next to a letter ("#Title" and "Title#" give "Title")."""
+    return re.sub(r"^#(?=[^\W\d_])|(?<=[^\W\d_])#$", "", masked)
+
+
 def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[list[dict], dict]:
     """Text lines whose furniture key (`furniture_lib.furniture_key`: no
     whitespace, digit runs as "#") repeats, at the same document edge, on at
@@ -200,10 +207,17 @@ def _find_repeated_lines(document, rect_furniture: dict | None = None) -> tuple[
                 entry["y_mins"].append(y_top_frac)
                 entry["y_maxs"].append(y_bottom_frac)
 
+    # A footer with its page number on the outer side ("12 Title" on even
+    # pages, "Title 13" on odd ones) is one footer in two keys: count their
+    # pages together, and keep each key.
+    folio_free: dict[tuple[str, str], set] = {}
+    for (masked, edge), entry in occurrences.items():
+        folio_free.setdefault((_folio_free(masked), edge), set()).update(entry["pages"])
+
     line_patterns = []
     kept_occurrences = {}
     for (masked, edge), entry in sorted(occurrences.items()):
-        matched_page_count = len(entry["pages"])
+        matched_page_count = len(folio_free[(_folio_free(masked), edge)])
         if (
             page_count
             and matched_page_count >= LINE_PATTERN_MIN_PAGE_COUNT

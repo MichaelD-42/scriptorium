@@ -54,7 +54,11 @@ The one place all three extraction tiers converge. Three scripts:
    under page `n`, and the second is removed from page `n+1`. Pairwise
    only (no 3+ page chains). Follow-up R27: a label/value row paragraph
    (`row_value_x`) joins only a next-page paragraph that starts in its value
-   column, never the body after it. Follow-up R21: a table cut by a page break IS
+   column, never the body after it. A paragraph with a hanging indent
+   (`text_x`, where its wrapped lines start) joins a next-page paragraph at
+   that x or at its own left edge. Where page `n` ends and page `n+1`
+   starts in side-by-side columns (`column_bands`), each column's last
+   element joins the same column's first one on the next page. Follow-up R21: a table cut by a page break IS
    joined — page `n`'s last body element a `table`, page `n+1`'s first body
    element a `table` with the same column count and the same left and
    right edges (within 3 pt): page `n+1`'s rows are appended (leading rows

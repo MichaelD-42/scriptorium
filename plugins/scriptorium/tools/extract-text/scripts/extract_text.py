@@ -1369,6 +1369,19 @@ def merge_list_and_paragraph_blocks(
     return elements
 
 
+def paragraph_wrap_x(paragraph: dict, words: list[tuple]) -> float | None:
+    """The x where a paragraph's last line starts, when that is not its left
+    edge: a rule set with a hanging indent ("§3.4 Text" at the margin, its
+    wrapped lines further right). A page-break join continues the paragraph
+    at this x (`text_x`). None for a one-line paragraph or a flush one."""
+    x0, y0, x1, y1 = paragraph["bbox"]
+    last = [w for w in words if x0 - 1 <= w[0] <= x1 and y1 - LIST_MARKER_Y_TOLERANCE <= w[3] <= y1 + 1 and w[1] > y0 + 1]
+    if not last:
+        return None
+    x = min(w[0] for w in last)
+    return x if x - x0 > elements_lib.JOIN_X_TOLERANCE else None
+
+
 def list_item_text_x(item: dict, words: list[tuple]) -> float:
     """Fix wave I3: the x where a `list_item`'s text starts, after its
     marker -- read from the page's words (`page.get_text("words")`) on the
@@ -1907,10 +1920,15 @@ def main() -> None:
             order_text_columns(filtered_blocks), body_size, toc_lookup, heading_size_ranks, list_level_lookup, right_edge,
         )
         list_items = [el for el in page_elements if el["type"] == "list_item"]
-        if list_items:
+        paragraphs = [el for el in page_elements if el["type"] == "paragraph" and "row_value_x" not in el]
+        if list_items or paragraphs:
             words = page.get_text("words")
             for item in list_items:
                 item["text_x"] = list_item_text_x(item, words)
+            for paragraph in paragraphs:
+                wrap_x = paragraph_wrap_x(paragraph, words)
+                if wrap_x is not None:
+                    paragraph["text_x"] = wrap_x
 
         for table in tables:
             page_elements.append({"type": "table", "rows": table["rows"], "bbox": list(table["bbox"])})

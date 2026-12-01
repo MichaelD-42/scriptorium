@@ -194,7 +194,10 @@ no printed TOC found.
   - `line_patterns`: text lines whose furniture key repeats in the top or
     bottom furniture band (see `content_rect`) on at least 60% of pages, and on
     at least 2 pages (one line on a one-page document is not furniture) — running
-    headers/footers, doc-number/revision/page-number lines, etc. Also a
+    headers/footers, doc-number/revision/page-number lines, etc. Keys that
+    differ only by a page number at the start or end ("12 Title" on even
+    pages, "Title 13" on odd ones) count their pages together, and each
+    is kept. Also a
     line on at least 60% of the pages of one page size, and on at least 3
     of them (portrait and landscape pages print their footers apart), and
     a line on at least 2 pages that always lies beyond the header or footer

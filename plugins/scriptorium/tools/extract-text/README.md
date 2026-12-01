@@ -164,7 +164,9 @@ document.
   "text": <text without the marker>, "bbox": [...], "text_x": <float>}`.
   `text_x` (fix wave I3) is the x where the item's text starts, after the
   marker, read from the page's words; the merge-time page-break join
-  compares the next page's first paragraph with it. A TOC-matched (or
+  compares the next page's first paragraph with it. A paragraph whose
+  last line starts right of its left edge (a hanging indent) gets
+  `text_x` too: where that line starts. A TOC-matched (or
   fallback-ranked) heading always wins — the heading check runs first, so
   numbered-heading text is never misread as an enumerator marker. A lone
   marker/number with nothing after it on the same line (e.g. a table

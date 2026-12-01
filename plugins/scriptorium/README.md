@@ -19,6 +19,24 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.10
+
+Paragraphs across a page break.
+
+- **German beside English**: where both columns run over a page break,
+  each column goes on in its own column on the next page, so the German
+  paragraph and the English one are each joined. Before, the English
+  column's end met the German continuation and nothing was joined.
+- **Hanging indents**: a numbered rule set with a hanging indent ("§3.4"
+  at the margin, its wrapped lines further right) is joined with its
+  continuation on the next page, which starts at the wrapped lines' x.
+  extract-text records that x as the paragraph's `text_x`.
+- **Footer page number on the outer side**: a footer that prints the page
+  number left on even pages and right on odd ones ("12 Title", "Title 13")
+  is one footer pattern, so it is removed on every page. Its two forms
+  were each on half the pages, below the threshold, and the footer
+  blocked the page-break join.
+
 ## 0.8.9
 
 German beside English, again.

@@ -221,3 +221,17 @@ def test_a_blank_margin_icon_does_not_split_an_item_from_its_wrap():
     ordered = extract_text.order_column_blocks(blocks)
     texts = [lines[0]["text"] for _block, lines in ordered]
     assert texts.index("gedeckt.") == texts.index("- Die Beete werden im Herbst mit Laub ab-") + 1
+
+
+def test_each_column_goes_on_in_its_own_column_on_the_next_page():
+    de = {"type": "paragraph", "text": "Die Beete werden im Frühjahr mit", "bbox": [43, 700, 416, 740]}
+    en = {"type": "paragraph", "text": "The beds are given compost in", "bbox": [437, 700, 808, 740]}
+    de_rest = {"type": "paragraph", "text": "Kompost versorgt.", "bbox": [43, 60, 416, 72]}
+    en_rest = {"type": "paragraph", "text": "spring.", "bbox": [437, 60, 808, 72]}
+    pages = {
+        1: {"page_number": 1, "elements": [de, en]},
+        2: {"page_number": 2, "elements": [de_rest, en_rest]},
+    }
+    elements_lib.apply_page_break_joins(pages)
+    assert (de["text"], en["text"]) == ("Die Beete werden im Frühjahr mit Kompost versorgt.", "The beds are given compost in spring.")
+    assert pages[2]["elements"] == []
