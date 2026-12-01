@@ -79,6 +79,14 @@ UNFILTERED_BODY_TIERS = ("ocr", "vision")
 # no column pair).
 COLUMN_GAP_MAX_FRACTION = 0.1
 COLUMN_Y_TOLERANCE = 2.0  # pt
+# The column split lies within this fraction of the items' width of their middle.
+COLUMN_SPLIT_RANGE = 0.2
+# ... and at most this share of the items cross it.
+COLUMN_SPLIT_MAX_CROSSING = 0.2
+# A left item may end this share of the items' width past the split.
+COLUMN_SPLIT_OVERHANG = 0.03
+# A band needs a pair of side-by-side items each this wide (of the items' width).
+COLUMN_MIN_WIDTH_FRACTION = 0.25
 
 
 # A bitmap whose OCR words (`figure_text`, at least TABLE_PICTURE_MIN_WORDS)
@@ -134,11 +142,26 @@ def column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=None) -
         return None
     left, right = min(b[0] for b in known), max(b[2] for b in known)
     mid, gap = (left + right) / 2, COLUMN_GAP_MAX_FRACTION * (right - left)
+    # The right column starts at an item's left edge that the fewest items
+    # cross: half the items' width is off when one column holds only short
+    # lines. Only a gutter few items cross: full-width text over a formula's
+    # pieces crosses any split.
+    overhang = COLUMN_SPLIT_OVERHANG * (right - left)  # a long word at a left line's end
+
+    def crossing(x):
+        return sum(b[0] < x - COLUMN_Y_TOLERANCE and b[2] > x + overhang for b in known)
+
+    starts = sorted({b[0] for b in known if abs(b[0] - mid) <= COLUMN_SPLIT_RANGE * (right - left)})
+    split = min(starts, key=lambda x: (crossing(x), abs(x - mid)), default=None)
+    if split is not None and crossing(split) <= COLUMN_SPLIT_MAX_CROSSING * len(known):
+        mid, gap_l = split, overhang
+    else:
+        gap_l = gap
 
     def side(b):
-        if b and b[0] < mid and b[2] <= mid + gap:
+        if b and b[0] < mid and b[2] <= mid + gap_l:
             return "L"
-        if b and b[0] >= mid - gap and b[2] > mid:
+        if b and b[0] >= mid - gap_l and b[2] > mid:
             return "R"
         return None
 
@@ -154,19 +177,25 @@ def column_bands(items: list, bbox_of=lambda e: e.get("bbox"), continues=None) -
         return a[1] < b[3] + reach and b[1] < a[3] + reach
 
     order = sorted(range(len(items)), key=lambda i: boxes[i][1] if boxes[i] else 0)
-    if not any(beside(boxes[i], boxes[j], close=True) for i in order for j in order if i != j):
+    # Text columns hold wide items: a formula's or a chart's pieces side by
+    # side are no columns.
+    wide = [i for i in order if boxes[i] and boxes[i][2] - boxes[i][0] >= COLUMN_MIN_WIDTH_FRACTION * (right - left)]
+    if not any(beside(boxes[i], boxes[j], close=True) for i in wide for j in wide if i != j):
         return None
     paired = {i for i in order if any(beside(boxes[i], boxes[j]) for j in order if j != i)}
     runs, band, bottom = [], [], None
 
     def flush():
-        if band:
+        if band and not all(side(boxes[i]) == side(boxes[band[0]]) for i in band):
             runs.append((
                 "band",
                 [items[i] for i in band if side(boxes[i]) == "L"],
                 [items[i] for i in band if side(boxes[i]) == "R"],
             ))
-            band.clear()
+        else:
+            # One side only (its partner cut off by a line across): items.
+            runs.extend(("item", [items[i]]) for i in band)
+        band.clear()
 
     def continues_band(i):
         same_side = [j for j in band if side(boxes[j]) == side(boxes[i])]

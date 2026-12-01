@@ -226,7 +226,11 @@ document.
   German column beside its English one), the band is read column by
   column, left first (`lib/elements.py`'s `column_bands`), and every block
   in it wraps at its column's right edge. A heading alone on its row ends
-  the band. A block set half a line higher than its twin in the other
+  the band. The two columns meet at the right column's left edge, which
+  few items cross (a left line may run a little past it), and a band needs
+  two wide items side by side: a formula's pieces or a chart's labels are
+  no columns. A block that decodes to nothing (a margin icon) stays out of
+  the ordering. A block set half a line higher than its twin in the other
   column still stands beside it. A one-row, heading-shaped block beside a
   heading in the other column, about as tall, is a heading at that
   heading's level (its translation). A bullet takes a block below it as

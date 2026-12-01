@@ -19,6 +19,24 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.8.9
+
+German beside English, again.
+
+- **A short translation column**: where the English column holds only
+  short lines ("Remark: ..."), the German text beside it is read as a
+  column again. The column split was put halfway across the items, too far
+  left of the English column, so the German paragraphs seemed to cross
+  both columns and the page was read row by row. The split is now the left
+  edge of the right column (the item edge near the middle that the fewest
+  items cross), where few items cross it; a German line may run a little
+  past it.
+- **Formulas and charts are no columns**: a band needs two wide items side
+  by side, so the pieces of a displayed formula or a chart's labels keep
+  their order.
+- **Margin icons**: a block that decodes to nothing no longer falls between
+  a list item and its wrapped line on a page with columns.
+
 ## 0.8.8
 
 - **TOC match across quote styles and symbol glyphs**: a heading printed

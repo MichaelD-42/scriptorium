@@ -901,8 +901,14 @@ def continues_paragraph(last: dict, first: dict, right_edge: float | None) -> bo
 def order_column_blocks(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict]]]:
     """`blocks_and_lines` read column by column where text columns stand
     side by side (`elements_lib.column_bands`); every block of a band
-    records its column's text right edge as `column_right`."""
-    runs = elements_lib.column_bands(blocks_and_lines, lambda bl: compute_kept_bbox(*bl))
+    records its column's text right edge as `column_right`. A block whose
+    text decodes to nothing (a margin icon) is left out and goes last: by
+    its top it could fall between an item and its wrapped line."""
+    def blank(lines):
+        return not any(ch.isprintable() and not ch.isspace() for line in lines for ch in line["text"])
+
+    text_blocks = [bl for bl in blocks_and_lines if not blank(bl[1])]
+    runs = elements_lib.column_bands(text_blocks, lambda bl: compute_kept_bbox(*bl))
     if runs is None:
         return blocks_and_lines
     for kind, *parts in runs:
@@ -910,7 +916,8 @@ def order_column_blocks(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list
             right = max(line["bbox"][2] for _block, lines in part for line in lines)
             for block, _lines in part:
                 block["column_right"] = right
-    return [bl for _kind, *parts in runs for part in parts for bl in part]
+    ordered = [bl for _kind, *parts in runs for part in parts for bl in part]
+    return ordered + [bl for bl in blocks_and_lines if blank(bl[1])]
 
 
 def order_text_columns(blocks_and_lines: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict]]]:
