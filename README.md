@@ -158,6 +158,13 @@ from OCR to vision. The orchestrator
 reads only compact summaries, never page content, so long documents don't
 exhaust its context.
 
+On a PDF's first attempt, the riskiest pages go first. A defect the
+graders find there is written down as a lesson for every later agent of
+the run. If it spans several pages, a `fixer` agent patches the scripts
+in the run's own copy, and a script gate accepts the patch only if it
+breaks no page that already passed. The rest of the document then runs
+the patched scripts instead of going to vision.
+
 - [`docs/architecture.md`](docs/architecture.md) — the loop, agent tree,
   escalation ladder, why per-page shards
 - [`docs/tooling.md`](docs/tooling.md) — every script, argument and file schema

@@ -19,6 +19,29 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.0
+
+The loop learns during a run: a script defect found on the first pages
+is fixed once, and the rest of the document no longer has it.
+
+- **Risk-first waves**: PDF triage gives each page risk signals (bold
+  labels at body size, ruled tables, dense drawings, OCR tier, bitmaps,
+  pre-analysis quirks). On the first attempt, the riskiest pages are
+  extracted and graded first (`plan.py --wave`).
+- **Lessons**: graders and extractors write each new defect as a lesson
+  (`lessons.py`), and every later agent of the run reads them. A grader
+  still tags a defect a lesson names. Lessons stay in `runs/`.
+- **Fixer and overlay**: when a lesson spans 3 or more text-tier pages, a
+  `fixer` agent patches the extraction scripts in the run's copy
+  (`overlay.py`). The patch is used only if protected files and the
+  plugin are unchanged, the tests pass, the extraction eval holds and no
+  passed page changes. Accepted patches are kept as diffs for a person
+  to port.
+- **`state.py reopen --pages`** sends pages of a finished document back
+  through the loop; retries rerun text-tier pages that a reopen names.
+- `lib/shard_compare.py` compares two shard folders on the fields the
+  scripts write.
+
 ## 0.8.11
 
 Contents pages and running headers no longer come out as headings.

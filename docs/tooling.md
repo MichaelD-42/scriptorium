@@ -10,6 +10,7 @@ tools they and the orchestrator run, the shared `lib/`, and the on-disk file/sha
 |---|---|---|
 | `extractor` | render-pages, ocr-page, extract-images (`describe_image.py`, `mermaid_image.py`) | given a page batch: run the right tier per page and format (pdf: text; or OCR → escalate to vision on low confidence. pptx: native extract, escalate to vision on a forced retry. docx/xlsx/html: native extract, no ocr/vision rung at all. image: always OCR → escalate to vision, no text rung), extract + caption images. Writes shards, returns a compact summary only. |
 | `grader` | render-pages, grade-output (`write_grade_shard.py`, `rubric.md`) | **independent**: given a page batch, applies the rubric (rendered PNG vs. assembled output) and writes per-page grade shards. Never grades output it produced. Only spawned for formats with a rendered page (`pdf`, `pptx`, `image`) — see `grade-output/text-rubric.md` for the no-render alternative. |
+| `fixer` | its own tests, in `runs/overlay/work` | at most once per document, after wave 1 of a PDF's first attempt: patches the extraction scripts in the run's overlay for the document's lessons, failing test first. Never edits the plugin; `overlay.py check` decides whether the patch is used. |
 
 Both are leaves — spawned in parallel, several at once, one per page batch.
 See `plugins/scriptorium/agents/extractor.md` and `agents/grader.md` for the
@@ -27,7 +28,7 @@ step needs its detail.
 | Tool | Scripts | Role |
 |---|---|---|
 | `setup-environment` | `check_env.sh` / `check_env.ps1`, `ensure_language.py` | bootstrap `uv`/Python/`tesseract`/`soffice` (LibreOffice, for pptx rendering); detect and install the OCR language pack a document actually needs |
-| `queue-state` | `state.py`, `plan.py`, `report.py`, `findings.py` | orchestrator only. `state.py` owns `runs/state.json` (init, next, reject, set-lang, decide, summary) and applies the pass / retry / needs-human rules to `grade-report.json`; `plan.py` lists the pages to extract by script, then batches the pages that need an agent by estimated turns against each agent's `maxTurns`; `report.py` writes the end-of-run `output/report.html` (summary, durations, ccusage cost, grades per document); `findings.py` (with `--findings`) saves each page of a passed PDF that failed at a script tier and passed at `vision` as a suggested correction for the scripts |
+| `queue-state` | `state.py`, `plan.py`, `report.py`, `findings.py`, `lessons.py`, `overlay.py` | orchestrator only (agents call `lessons.py add`). `state.py` owns `runs/state.json` (init, next, reject, set-lang, decide, reopen, summary) and applies the pass / retry / needs-human rules to `grade-report.json`; `plan.py` lists the pages to extract by script, then batches the pages that need an agent by estimated turns against each agent's `maxTurns`; `report.py` writes the end-of-run `output/report.html` (summary, durations, ccusage cost, grades per document); `findings.py` (with `--findings`) saves each page of a passed PDF that failed at a script tier and passed at `vision` as a suggested correction for the scripts; `lessons.py` writes and merges the run's lesson shards and says when the fixer is due; `overlay.py` copies the plugin to `runs/overlay/` and gates a fixer's patch |
 | `pdf-triage` | `triage.py`, `pre_analysis.py` | classify PDF pages into tiers + document loop size (`loose`/`tight`); preflight rejects unreadable input and starts garbled-text or stamped-scan pages at `ocr`; the pre-analysis records detection scopes and quirks (layout tables, headings sharing a block with their body, side-margin text, garbled text layer, text-layer language), each with the measure the scripts apply |
 | `pptx-triage` | `triage.py` | classify pptx slides (always tier `text`) + loop size (`tight` if any slide has a figure) + each slide's figure census (`figure_shapes`) |
 | `docx-triage` | `triage.py` | split a docx into logical pages (Heading-1 sections, via `lib/docx_pages.split_pages`) + loop size (`tight` if any page has a table/image); its `page_count` is the pipeline's own pagination, not an independent source-file property |
@@ -142,6 +143,10 @@ output/<doc>.zip                                    zip_output.py's output (opti
 
 runs/state.json                                     per-document queue state
 runs/env.json                                       check_env.sh's resolved tesseract/soffice paths (null when missing)
+runs/lessons/<batch id>.json                        one agent's lesson shard (lessons.py add)
+runs/lessons/lessons.md                             lessons.py merge's output, read by every agent of the run
+runs/overlay/{work,live}/                           the run's copy of the plugin's scripts (overlay.py)
+runs/overlay/patches/<n>.diff                       each accepted script patch, for a person to port
 ```
 
 ### Key schemas

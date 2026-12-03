@@ -27,6 +27,9 @@ import tesseract as tesseract_lib  # noqa: E402
 
 from jinja2 import Environment, FileSystemLoader
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lessons as lessons_lib  # noqa: E402
+
 REPORT_PATH = Path("output") / "report.html"
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -157,6 +160,7 @@ def document_view(name: str, entry: dict) -> dict:
         "tiers": [(t, tier_counts[t]) for t in TIERS if tier_counts[t]],
         "stats": {k: sum(p["stats"][k] for p in pages) for k in STATS},
         "toc": toc(name, merged),
+        "lessons": [x for x in lessons_lib.load() if x["doc"] == name],
     }
 
 
@@ -182,7 +186,9 @@ def main() -> None:
     }
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
     env.filters["when"] = lambda iso: datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M:%S UTC") if iso else ""
-    html = env.get_template("report.html.j2").render(summary=summary, docs=docs, versions=tool_versions())
+    # Relative to output/report.html: the run's accepted script patches.
+    patches = [f"../{p.as_posix()}" for p in sorted(paths.patches_dir().glob("*.diff"))]
+    html = env.get_template("report.html.j2").render(summary=summary, docs=docs, versions=tool_versions(), patches=patches)
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(html, encoding="utf-8", newline="")
     print(json.dumps({"report": str(REPORT_PATH), "documents": summary["documents"],

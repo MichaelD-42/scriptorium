@@ -311,3 +311,22 @@ class TestCost:
         assert report_py.document_view("b", state["docs"]["b"])["cost"] is None  # one attempt not measured
         assert run_script("queue-state/scripts/report.py", cwd=tmp_project).returncode == 0
         assert "$0.75" in (tmp_project / "output" / "report.html").read_text()
+
+
+class TestLessonsAndPatches:
+    def test_report_lists_lessons_and_patches(self, tmp_project):
+        _queue(tmp_project, "a")
+        lessons = paths.lessons_dir()
+        lessons.mkdir(parents=True)
+        (lessons / "a-a0-g1.json").write_text(json.dumps({"lessons": [{
+            "id": "a-a0-g1.1", "doc": "a", "tag": "wrong_heading_level", "pattern": "p", "action": "a",
+            "check": "c", "pages": [1, 2, 3], "tier": "text", "source": "grader", "status": "open"}], "updates": []}))
+        (lessons / "fixer-a.json").write_text(json.dumps(
+            {"lessons": [], "updates": [{"lesson_id": "a-a0-g1.1", "doc": "a", "status": "patched"}]}))
+        paths.patches_dir().mkdir(parents=True)
+        (paths.patches_dir() / "1.diff").write_text("--- a/x\n+++ b/x\n")
+        result = run_script("queue-state/scripts/report.py", cwd=tmp_project)
+        assert result.returncode == 0, result.stderr
+        html = (tmp_project / "output" / "report.html").read_text()
+        assert "a-a0-g1.1" in html and "wrong_heading_level" in html and "patched" in html
+        assert "../runs/overlay/patches/1.diff" in html

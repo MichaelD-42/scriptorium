@@ -157,6 +157,15 @@ a { color: var(--accent); }
   <span class="status"><span class="mark critical" aria-hidden="true">✕</span>text issue (fails the document)</span>
 </div>
 
+{%- if patches %}
+<h2>Script patches</h2>
+<p class="muted">Patched in this run's copy of the scripts, for a person to review and port with a synthetic test.</p>
+<ul>
+{%- for p in patches %}
+  <li><a href="{{ p }}">{{ p }}</a></li>
+{%- endfor %}
+</ul>
+{%- endif %}
 <h2>Details</h2>
 {%- for d in docs %}
 <details id="doc-{{ loop.index }}"{% if d.entry.status != "passed" %} open{% endif %}>
@@ -238,6 +247,15 @@ a { color: var(--accent); }
   </table></div>
   {%- endif %}
   <p class="muted">{{ d.checks | length - failed | length }} of {{ d.checks | length }} checks passed.</p>
+  {%- endif %}
+
+  {%- if d.lessons %}
+  <h3>Lessons</h3>
+  <ul>
+  {%- for l in d.lessons %}
+    <li>{{ l.id }}: {{ l.tag }} on {{ l.pages | length }} page(s), {{ l.status }} ({{ l.pattern }})</li>
+  {%- endfor %}
+  </ul>
   {%- endif %}
 
   {%- if d.warnings %}

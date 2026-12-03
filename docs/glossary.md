@@ -94,6 +94,12 @@ tier and passed at vision, with the source page, what the scripts made of
 it and the accepted result. The extraction eval scores every finding
 folder.
 
+**Fixer.** The third subagent role: after wave 1 of a PDF's first
+attempt, it patches the extraction scripts in the run's overlay so a
+defect that a lesson names on several text-tier pages is fixed for the
+rest of the document. At most once per document. `overlay.py check`, not
+the fixer, decides whether the patch is used.
+
 **Frame table, frame drawing.** A table or vector drawing that repeats on
 most pages at the same place: the page's border or title block, not
 content. Detected by triage, recorded under `furniture`, and left out of
@@ -135,6 +141,12 @@ example `deu+eng`) and the optional language-data folder that
 `ensure_language.py` resolved for a document. Stored in the queue entry
 and passed to OCR.
 
+**Lesson.** A defect found during a run, written down once
+(`runs/lessons/`, merged into `lessons.md`) with its rubric tag, how to
+recognise it, what an extractor does about it and what a grader checks.
+Every later extractor and grader of the run reads the lessons; a lesson
+never excuses a defect. Lessons stay with the run and are never kept.
+
 **Loop size.** Triage's guess at how much attention a document needs:
 `loose` (all pages at tier text, no visuals) or `tight` (expect a retry).
 
@@ -154,6 +166,12 @@ satisfies the `figures_complete` gate in place of a caption or
 **OKF.** The output format that writes an `index.md` and one file per
 level-1 section with YAML frontmatter, following the
 [OKF spec](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md).
+
+**Overlay.** The run's own copy of the plugin's scripts
+(`runs/overlay/`): `work` is what the fixer edits, `live` is the accepted
+state the run's scripts use once a patch passed `overlay.py check`.
+Accepted patches are kept as `runs/overlay/patches/<n>.diff` for a person
+to port.
 
 **Orchestrator.** `/scriptorium:extract` (`commands/extract.md`): the
 root agent that runs the scripts, spawns extractor and grader batches, and
@@ -189,6 +207,10 @@ in a zip archive.
 computed by `lib/grades.py` from the tags. The document's score is the page
 average; it passes the rubric at 0.85 or above with no blocking tag.
 
+**Scripts root.** Where a run's scripts are taken from: the plugin, or
+the overlay's `live` copy once a patch is accepted. Every extractor and
+grader brief names it.
+
 **Shard.** A file that holds one page's output from one step, written by
 exactly one script or subagent: body shards
 (`work/<doc>/shards/page{N}.{text|ocr|vision}.json`), image shards
@@ -218,6 +240,11 @@ the highest tier wins.
 it rejects unreadable input, counts pages, picks each page's starting tier
 and the loop size, and for a PDF runs the pre-analysis and finds the
 furniture and table of contents.
+
+**Wave.** On a PDF's first attempt, agent extraction and grading run in
+two waves: wave 1 is the riskiest pages (triage's per-page `risk`), wave 2
+the rest. Between them, lessons are merged and the fixer may run. The
+scripts stage runs on every page before wave 1.
 
 **Warning.** A finding that never blocks a pass but is always reported,
 such as `orphan_figure_caption`, `table_as_figure` or
