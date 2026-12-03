@@ -84,7 +84,12 @@ def scripts_stage(doc: str) -> dict:
     fmt, first = entry["input_format"], entry["attempt"] == 0
     image_pages = sorted(tiers) if first else _recheck(entry)
     if fmt == "pdf":
-        text_pages = sorted(n for n, t in tiers.items() if t == "text") if first else []
+        # A retry reruns a text body only where it is asked for explicitly
+        # (state.py reopen); decide never escalates a body to text.
+        text_pages = sorted(
+            n for n, t in tiers.items()
+            if t == "text" and (first or entry["escalated_pages"][str(n)].get("body") is True)
+        )
         return {"extract_text": text_pages, "extract_images": image_pages}
     if fmt == "image":
         return {"extract_images": image_pages}

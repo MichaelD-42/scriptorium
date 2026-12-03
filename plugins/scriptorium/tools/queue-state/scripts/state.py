@@ -114,7 +114,8 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
             escalate(page, tier, True, reason, body=False)
 
     human += unretryable  # a retry re-extracts pages; it cannot fix a document-level gate
-    if escalations and entry["attempt"] < max_attempts:
+    attempts = entry["attempt"] - entry.get("attempt_base", 0)  # a reopen starts the count again
+    if escalations and attempts < max_attempts:
         # Retry the pages first; the human items come back from the next
         # grade (gates rerun, unescalated pages keep their grade shards).
         entry["status"] = "retrying"
@@ -123,8 +124,8 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
             entry["reason"] = "; ".join(human)
     elif human:
         entry["status"], entry["reason"] = "needs-human", "; ".join(human)
-    elif entry["attempt"] >= max_attempts:
-        entry["status"], entry["reason"] = "needs-human", f"still failing after {entry['attempt']} attempts"
+    elif attempts >= max_attempts:
+        entry["status"], entry["reason"] = "needs-human", f"still failing after {attempts} attempts"
     else:
         entry["status"] = "needs-human"
         entry["reason"] = "rubric failed without page-level issues to retry"
@@ -281,6 +282,42 @@ def cmd_decide(args) -> None:
     print(json.dumps({"doc": args.doc, **out}, indent=2))
 
 
+def cmd_reopen(args) -> None:
+    """Send pages of a passed or needs-human document back through the
+    loop. Each page keeps its merged tier unless --tier names one; a lower
+    --tier deletes the page's higher body shards, so paid vision work is
+    only dropped on request. The attempt counter goes on (cost history),
+    and max-attempts counts from here."""
+    state = load_state()
+    entry = state["docs"].get(args.doc)
+    if not entry or entry["status"] not in ("passed", "needs-human"):
+        print(f"error: {args.doc} is {entry and entry['status']}; reopen takes a passed or needs-human document",
+              file=sys.stderr)
+        sys.exit(1)
+    pages = [int(p) for p in args.pages.split(",") if p.strip()]
+    tiers = page_tiers(args.doc)
+    missing = [n for n in pages
+               if not any(paths.shard_path(args.doc, n, t).exists() for t in elements_lib.BODY_KINDS_BY_PRIORITY)]
+    if missing:
+        print(f"error: pages {missing} have no body shard to reopen", file=sys.stderr)
+        sys.exit(1)
+    escalated = {}
+    for n in pages:
+        tier = args.tier or tiers.get(n, "text")
+        if args.tier and TIER_ORDER.index(args.tier) < TIER_ORDER.index(tiers.get(n, "text")):
+            for higher in TIER_ORDER[TIER_ORDER.index(args.tier) + 1:]:
+                paths.shard_path(args.doc, n, higher).unlink(missing_ok=True)
+        paths.grade_shard_path(args.doc, n).unlink(missing_ok=True)
+        escalated[str(n)] = {"tier": tier, "recheck_images": True, "body": True, "reason": "reopened"}
+    _close_attempt(entry, status=entry["status"])
+    entry.pop("reason", None)
+    entry.update(status="retrying", attempt_base=entry["attempt"], attempt=entry["attempt"] + 1,
+                 escalated_pages=escalated)
+    _open_attempt(entry)
+    save_state(state)
+    print(json.dumps({"doc": args.doc, **{k: entry[k] for k in ("status", "attempt", "escalated_pages")}}))
+
+
 def summary(state: dict) -> dict:
     counts: dict[str, int] = {}
     for entry in state["docs"].values():
@@ -314,6 +351,11 @@ def main() -> None:
     p.add_argument("--doc", required=True)
     p.add_argument("--max-attempts", type=int, default=3)
     p.set_defaults(func=cmd_decide)
+    p = sub.add_parser("reopen", help="send pages of a passed or needs-human document back through the loop")
+    p.add_argument("--doc", required=True)
+    p.add_argument("--pages", required=True, help="comma-separated page numbers")
+    p.add_argument("--tier", choices=TIER_ORDER, help="redo the body at this tier; a lower tier deletes higher body shards")
+    p.set_defaults(func=cmd_reopen)
     p = sub.add_parser("summary", help="status counts, needs-human reasons, warning counts")
     p.set_defaults(func=lambda a: print(json.dumps(summary(load_state()), indent=2)))
     args = parser.parse_args()

@@ -13,6 +13,7 @@ run each.
 | `reject --doc <name> --reason <text>` | `needs-human` with the reason (triage's `error:` line) |
 | `set-lang --doc <name> --lang-flag <f> [--tessdata-prefix <p>]` | records `ensure_language.py`'s result |
 | `decide --doc <name> --max-attempts <n>` | applies `output/<doc>/grade-report.json` (rules below) |
+| `reopen --doc <name> --pages <list> [--tier text\|ocr\|vision]` | sends pages of a `passed` or `needs-human` document back through the loop as `retrying` (a rescan or a script patch changed them). Each page keeps its merged tier unless `--tier` names one; a lower `--tier` deletes the page's higher body shards, so paid vision work is only dropped on request. Always deletes the pages' grade shards. A page with no body shard (a rejected document) is refused. The attempt counter goes on and a new attempt record opens; `attempt_base` makes `--max-attempts` count from the reopen |
 | `summary` | status counts, needs-human reasons, warning counts |
 
 Writes are atomic (temp file, then rename). `next` opens an attempt
@@ -140,8 +141,10 @@ on a retry.
 - **scripts**: deterministic extraction the orchestrator runs itself.
   Attempt 0: `extract_text` for text-tier PDF pages, `extract_images` for
   every PDF/image page, `format_extract` for every pptx/docx/xlsx/html page.
-  A retry re-runs only the image step of `recheck_images` pages (a content
-  escalation never goes back to `text`).
+  A retry re-runs the image step of `recheck_images` pages, and
+  `extract_text` only for a page escalated at tier `text` with `body:
+  true`, which only `reopen` writes (a content escalation never goes back
+  to `text`).
 - **extract**: run after the scripts. A page needs an extractor only for an
   `ocr`/`vision` body or an image element without a `description`; the
   rest are `agent_free_pages`. Each extract batch carries `pages`, `tiers`,
