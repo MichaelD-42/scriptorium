@@ -157,6 +157,19 @@ on a retry.
 - **grade**: every page of the set for `pdf`/`pptx`/`image`; `text_mode:
   true` with no batches for `docx`/`xlsx`/`html`.
 
+**Waves** (`--wave 1|2`, attempt 0 of a PDF only; elsewhere ignored with
+a `warning:`): wave 1 is the riskiest pages (`triage.json`'s per-page
+`risk` and `signals`): the highest-risk page of each signal present, then
+the rest by risk, 15% of the pages, at least 5 and at most 30. The scripts
+stage runs on every page first, without `--wave`. `--stage extract --wave
+1` and `--stage grade --wave 1` cover wave 1. Wave 2 is read from disk:
+`--stage extract --wave 2` is every page that still needs agent work (a
+wave-1 page whose body shard exists costs no body turns, but an image a
+patch reset is described again), `--stage grade --wave 2` every page
+without a grade shard, and `--stage scripts --wave 2` the pages outside
+wave 1, which the orchestrator reruns only after `overlay.py` accepted a
+patch.
+
 Batches are contiguous whole pages: `describe_image.py` rewrites a page's
 image shard, so two agents on one page would race. Pages are packed
 greedily into a turn budget of 60% of the agent's `maxTurns` (read from
