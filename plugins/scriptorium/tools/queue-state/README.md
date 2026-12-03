@@ -87,6 +87,26 @@ own is counted at `vision`.
    page to retry (a low score without tags) → `needs-human`, since a retry
    would re-run nothing.
 
+## `lessons.py` — what this run has learned
+
+```bash
+lessons.py add --batch <id> --doc <d> --tag <rubric tag> --pattern <text> --action <text> --check <text> --pages <list> --tier text|ocr|vision --source grader|extractor|fixer
+lessons.py add --batch <id> --doc <d> --tag <tag> --source fixer --lesson-id <id> --status patched|patch-rejected
+lessons.py merge             # writes runs/lessons/lessons.md; prints "<id> <doc> <tag> pages=<k> <status>" per lesson, "candidates: <id> <id>" per overlap
+lessons.py fixer --doc <d>   # {"run": bool, "lessons": [ids], "pages": [...]}
+```
+
+A lesson is a defect a grader, extractor or fixer found: its rubric tag,
+how to recognise it (`pattern`), what an extractor does about it
+(`action`), what a grader checks (`check`), its pages and tier. Each agent
+writes only `runs/lessons/<batch>.json`, so its id is `<batch>.<n>`, and a
+status change is a record in the writer's own shard. `merge` keeps two
+lessons with the same doc, tag and shared pages, and names them as
+candidates for the fixer. `fixer` is due when an open lesson of the
+document has 3 pages or more and one of them is at tier `text`, once per
+document (`runs/lessons/fixer-<doc>.json` marks it done). Lessons may quote
+the document: they stay in `runs/` and are never kept across runs.
+
 ## `findings.py` — suggested corrections from passed documents
 
 ```bash
