@@ -41,8 +41,9 @@ Run each as `uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_RO
 copy of the scripts, `runs/overlay/live`). When it does, run every script
 from there: put that root in place of `${CLAUDE_PLUGIN_ROOT}` in the
 script's path, and keep `--project "${CLAUDE_PLUGIN_ROOT}"`. Without one,
-the scripts root is `${CLAUDE_PLUGIN_ROOT}`. `queue-state` and
-`grade-output` scripts always run from `${CLAUDE_PLUGIN_ROOT}`.
+the scripts root is `${CLAUDE_PLUGIN_ROOT}`. `queue-state`,
+`assemble-output` and `grade-output` scripts always run from
+`${CLAUDE_PLUGIN_ROOT}`.
 
 The rubric is `${CLAUDE_PLUGIN_ROOT}/tools/grade-output/rubric.md`; read it
 before grading. `tools/grade-output/README.md` explains the gates and

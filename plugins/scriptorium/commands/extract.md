@@ -54,8 +54,10 @@ accepts a patch in this run (step 2c); from then on it is
 `runs/overlay/live`, for every script call of the run, every document
 included. Two tools are the exception and always run from
 `${CLAUDE_PLUGIN_ROOT}`: `queue-state` (the queue, the lessons and the
-overlay gate itself) and `grade-output` (the gates and the grade merge),
-so a patch never changes how a page is judged. The `--project` stays
+overlay gate itself), `assemble-output` (merge and assemble: the gate
+compares shards, so it cannot measure a change after them) and
+`grade-output` (the gates and the grade merge), so a patch never changes
+how a page is judged. The `--project` stays
 `${CLAUDE_PLUGIN_ROOT}`.
 
 ## Step 0 — environment bootstrap (once, before the queue loop)
@@ -154,7 +156,10 @@ with no pages):
 
 Their stdout is one short line per page; that is all you read.
 
-**2b. Agents.** Run this only after every 2a command has finished: it reads
+**2b. Agents.** First run `lessons.py merge` (every document, every
+attempt), so `runs/lessons/lessons.md` exists and holds every lesson so
+far before a brief names it; read only its stdout. Run this only after
+every 2a command has finished: it reads
 the shards those scripts wrote. If you ran it earlier in this attempt, run it
 again now and use only the new output. A non-empty `stale_pages` (with a
 `warning:` line) means the 2a commands for those pages have not run yet.
@@ -183,8 +188,6 @@ root: <scripts root>`, `lessons: runs/lessons/lessons.md` and a batch id, `<doc>
 every retry runs steps 2b to 5 once, over all its pages, as written. For a
 PDF on attempt 0, after 2a has run on every page:
 
-0. `lessons.py merge`, so `runs/lessons/lessons.md` exists (empty on the
-   run's first document) before the first brief names it.
 1. **Wave 1.** `plan.py --doc <name> --stage extract --wave 1` and spawn
    its extractors (2b). Then `merge.py` and `assemble.py` only, no
    `gates.py` (gates read a whole document). Then `plan.py --doc <name>
@@ -211,8 +214,8 @@ PDF on attempt 0, after 2a has run on every page:
 ### 3. Merge and assemble (scripts, not agents)
 
 ```bash
-uv run --project "${CLAUDE_PLUGIN_ROOT}" python "<scripts root>/tools/assemble-output/scripts/merge.py" --doc <name>
-uv run --project "${CLAUDE_PLUGIN_ROOT}" python "<scripts root>/tools/assemble-output/scripts/assemble.py" --doc <name> --format <format>
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/assemble-output/scripts/merge.py" --doc <name>
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/assemble-output/scripts/assemble.py" --doc <name> --format <format>
 uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/grade-output/scripts/gates.py" --doc <name> --format <format>
 ```
 
