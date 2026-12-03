@@ -119,3 +119,13 @@ def test_fixer_trigger_ignores_other_docs_and_runs_once(tmp_project):
     assert lessons.fixer_due("d")["run"] is True
     _add("fixer-d", source="fixer", status="patch-rejected", lesson_id="g2.1")
     assert lessons.fixer_due("d")["run"] is False
+
+
+def test_fixer_trigger_counts_one_tag_across_batches(tmp_project):
+    """Graders in parallel batches each write their own lesson for one
+    defect; the trigger counts the doc's pages per tag, not per lesson."""
+    _triage("d", {n: "text" for n in range(1, 7)})
+    _add("g1", pages="1,2")
+    _add("g3", pages="3,4")
+    _add("g5", tag="dropped_text", pages="5")
+    assert lessons.fixer_due("d") == {"run": True, "lessons": ["g1.1", "g3.1"], "pages": [1, 2, 3, 4]}

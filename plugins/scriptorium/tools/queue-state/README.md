@@ -122,13 +122,18 @@ sha256 for the plugin and for `live` in `runs/overlay/manifest.json`. The
 `uv` project stays the plugin's. `check` decides; the fixer's own report
 has no say:
 
-0. The plugin still hashes as at `init`. Every file that differs between
+0. The plugin still hashes as at `init`, and nothing sits at the top of
+   `work` or `live` outside the copied folders (a `conftest.py` there
+   would run with the gate's tests). Every protected file, in `work` and
+   in `live`, matches the plugin itself, and `live` matches the manifest:
+   both sit where the fixer can write. Every file that differs between
    `work` and `live` sits under `tools/extract-text/`,
-   `tools/extract-images/`, `tools/assemble-output/` or `lib/` (not
-   `lib/grades.py`); a new file there or as `tests/test_*.py`; nothing
-   deleted. Triage, grading, the rubric, the agents and every existing
-   test are protected, so a patch cannot pass by loosening a gate, the
-   score or a test. No change at all: `no change`.
+   `tools/extract-images/` or `lib/` (not `grades.py`, `paths.py`,
+   `shard_compare.py` or `elements.py`); a new file there or as
+   `tests/test_*.py`; nothing deleted. Triage, assembly, grading, the
+   rubric, the agents and every existing test are protected, so a patch
+   cannot pass by loosening a gate, the score or a test, or by a change
+   the shard comparison cannot see. No change at all: `no change`.
 1. pytest from `work` on the new tests (at least one) and every existing
    test file that names a changed file. Not the whole suite: it takes
    minutes per gate.

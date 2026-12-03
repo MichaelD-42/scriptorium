@@ -63,7 +63,8 @@ Bash doesn't have; put this path in its place.
 copy of the scripts, `runs/overlay/live`). When it does, run every script
 from there: put that root in place of `${CLAUDE_PLUGIN_ROOT}` in the
 script's path, and keep `--project "${CLAUDE_PLUGIN_ROOT}"`. Without one,
-the scripts root is `${CLAUDE_PLUGIN_ROOT}`.
+the scripts root is `${CLAUDE_PLUGIN_ROOT}`. `queue-state` and
+`grade-output` scripts always run from `${CLAUDE_PLUGIN_ROOT}`.
 
 **Lessons.** Your brief may name a `lessons` file (`runs/lessons/lessons.md`):
 defects found earlier in this run, each with a `pattern` (how to recognise

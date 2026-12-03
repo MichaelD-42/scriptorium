@@ -148,9 +148,10 @@ def cmd_merge(args) -> None:
 
 
 def fixer_due(doc: str) -> dict:
-    """Run the fixer when an open lesson of `doc` spans FIXER_MIN_PAGES pages
-    or more and one of them is at tier text (a script made its body). At
-    most once per document: a fixer shard for it means it already ran."""
+    """Run the fixer when the open lessons of `doc` with one tag span
+    FIXER_MIN_PAGES pages or more and one of them is at tier text (a script
+    made its body). At most once per document: a fixer shard for it means
+    it already ran."""
     none = {"run": False, "lessons": [], "pages": []}
     if _shard_path(f"fixer-{doc}").exists():
         return none
@@ -158,19 +159,22 @@ def fixer_due(doc: str) -> dict:
         p["page_number"]: p["tier"]
         for p in json.loads(paths.triage_json(doc).read_text(encoding="utf-8"))["pages"]
     }
-    due = [
-        lesson
-        for lesson in load()
-        if lesson["doc"] == doc
-        and lesson["status"] == "open"
-        and len(lesson["pages"]) >= FIXER_MIN_PAGES
-        and any(tiers.get(n) == "text" for n in lesson["pages"])
-    ]
+    # Parallel grader batches each write their own lesson for one defect, so
+    # a tag's pages are counted across the document's open lessons.
+    by_tag: dict[str, list[dict]] = {}
+    for lesson in load():
+        if lesson["doc"] == doc and lesson["status"] == "open":
+            by_tag.setdefault(lesson["tag"], []).append(lesson)
+    due = []
+    for group in by_tag.values():
+        pages = {n for lesson in group for n in lesson["pages"]}
+        if len(pages) >= FIXER_MIN_PAGES and any(tiers.get(n) == "text" for n in pages):
+            due += group
     if not due:
         return none
     return {
         "run": True,
-        "lessons": [x["id"] for x in due],
+        "lessons": sorted(x["id"] for x in due),
         "pages": sorted({n for x in due for n in x["pages"]}),
     }
 

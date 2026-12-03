@@ -52,7 +52,11 @@ an agent and how to batch them. Run every script below as
 The **scripts root** is `${CLAUDE_PLUGIN_ROOT}` until `overlay.py check`
 accepts a patch in this run (step 2c); from then on it is
 `runs/overlay/live`, for every script call of the run, every document
-included. The `--project` stays `${CLAUDE_PLUGIN_ROOT}`.
+included. Two tools are the exception and always run from
+`${CLAUDE_PLUGIN_ROOT}`: `queue-state` (the queue, the lessons and the
+overlay gate itself) and `grade-output` (the gates and the grade merge),
+so a patch never changes how a page is judged. The `--project` stays
+`${CLAUDE_PLUGIN_ROOT}`.
 
 ## Step 0 — environment bootstrap (once, before the queue loop)
 
@@ -171,8 +175,7 @@ send the rest back as a retry. Wait for all of them.
 
 Each `extractor` only writes its own pages' shard files, so batches never
 touch the same file. Every extractor and grader brief also carries `scripts
-root: <scripts root>`, `lessons: runs/lessons/lessons.md` (once that file
-exists) and a batch id, `<doc>-a<attempt>-x<first page>` for an extractor,
+root: <scripts root>`, `lessons: runs/lessons/lessons.md` and a batch id, `<doc>-a<attempt>-x<first page>` for an extractor,
 `<doc>-a<attempt>-g<first page>` for a grader: their lesson shards are
 `runs/lessons/<batch id>.json`.
 
@@ -180,6 +183,8 @@ exists) and a batch id, `<doc>-a<attempt>-x<first page>` for an extractor,
 every retry runs steps 2b to 5 once, over all its pages, as written. For a
 PDF on attempt 0, after 2a has run on every page:
 
+0. `lessons.py merge`, so `runs/lessons/lessons.md` exists (empty on the
+   run's first document) before the first brief names it.
 1. **Wave 1.** `plan.py --doc <name> --stage extract --wave 1` and spawn
    its extractors (2b). Then `merge.py` and `assemble.py` only, no
    `gates.py` (gates read a whole document). Then `plan.py --doc <name>
@@ -206,8 +211,8 @@ PDF on attempt 0, after 2a has run on every page:
 ### 3. Merge and assemble (scripts, not agents)
 
 ```bash
-uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/assemble-output/scripts/merge.py" --doc <name>
-uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/assemble-output/scripts/assemble.py" --doc <name> --format <format>
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python "<scripts root>/tools/assemble-output/scripts/merge.py" --doc <name>
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python "<scripts root>/tools/assemble-output/scripts/assemble.py" --doc <name> --format <format>
 uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/grade-output/scripts/gates.py" --doc <name> --format <format>
 ```
 

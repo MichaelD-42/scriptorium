@@ -244,3 +244,60 @@ def test_eval_step_skipped_for_installed_plugin(project):
     assert (
         out["eval"] == "skipped: installed plugin"
     )  # the stand-in has no evals/ two levels up
+
+
+@pytest.mark.parametrize("name", ["conftest.py", "pytest.py", "extra.txt"])
+def test_file_outside_the_copied_folders_fails(project, name):
+    _edit(*PAGE2_PATCH)
+    _new_test()
+    (paths.overlay_work() / name).write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    out = _check(project[0])
+    assert out["accepted"] is False and name in out["reason"]
+
+
+def test_protected_file_edited_in_live_fails(project):
+    _edit(*PAGE2_PATCH)
+    _new_test()
+    gates = paths.overlay_live() / "tools" / "grade-output" / "scripts" / "gates.py"
+    gates.write_text(gates.read_text(encoding="utf-8") + "\n# loosened\n", encoding="utf-8")
+    out = _check(project[0])
+    assert out["accepted"] is False and "tools/grade-output/scripts/gates.py" in out["reason"]
+
+
+def test_protected_file_with_rewritten_manifest_fails(project):
+    rel = "tools/grade-output/scripts/gates.py"
+    for root in (paths.overlay_work(), paths.overlay_live()):
+        f = root / rel
+        f.write_text(f.read_text(encoding="utf-8") + "\n# loosened\n", encoding="utf-8")
+    manifest_path = paths.overlay_dir() / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["live_hashes"] = overlay.hashes(paths.overlay_live())
+    manifest_path.write_text(json.dumps(manifest))
+    out = _check(project[0])
+    assert out["accepted"] is False and rel in out["reason"]
+
+
+@pytest.mark.parametrize("rel", [
+    "lib/paths.py", "lib/shard_compare.py", "lib/elements.py",
+    "tools/assemble-output/scripts/merge.py", "tools/queue-state/scripts/overlay.py",
+])
+def test_gate_and_merge_code_is_protected(project, rel):
+    path = paths.overlay_work() / rel
+    path.write_text(path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    out = _check(project[0])
+    assert out["accepted"] is False and "protected" in out["reason"] and rel in out["reason"]
+
+
+def test_install_copies_the_new_assets_of_a_changed_image_shard(tmp_project):
+    doc = "d"
+    new = tmp_project / "scratch" / "work" / doc / "shards"
+    new.mkdir(parents=True)
+    (new / "page1.image.json").write_text(json.dumps(
+        {"page_number": 1, "elements": [{"type": "image", "asset": "assets/page1_vector1.png"}]}))
+    asset = tmp_project / "scratch" / "output" / doc / "assets" / "page1_vector1.png"
+    asset.parent.mkdir(parents=True)
+    asset.write_bytes(b"png")
+    paths.shards_dir(doc).mkdir(parents=True)
+    overlay._install(doc, [1], new)
+    assert (paths.output_dir(doc) / "assets" / "page1_vector1.png").read_bytes() == b"png"
+    assert json.loads(paths.shard_path(doc, 1, "image").read_text())["elements"][0]["asset"] == "assets/page1_vector1.png"

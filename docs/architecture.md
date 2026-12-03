@@ -155,12 +155,14 @@ defect as a lesson (`queue-state/scripts/lessons.py`, one shard per
 agent), and every later agent of the run reads the merged `lessons.md`.
 A grader treats a lesson as a checklist item, never as an excuse.
 
-When a lesson spans 3 or more pages and a script made at least one of
-their bodies, the orchestrator spawns one `fixer` for the document. It
-patches the extraction code in the run's overlay copy of the plugin, with
+When a document's open lessons with one tag span 3 or more pages (graders
+in parallel batches each write their own lesson for one defect) and a
+script made at least one of their bodies, the orchestrator spawns one
+`fixer` for the document. It patches the extraction code in the run's overlay copy of the plugin, with
 a failing test first. `overlay.py check` then decides, without trusting
-the fixer: protected files (triage, grading, the rubric, `lib/grades.py`,
-agents, existing tests) and the plugin itself must hash as before, the
+the fixer: protected files (triage, assembly, grading, the rubric, the
+score, the paths, the shard comparison, agents, existing tests) must match
+the plugin in both overlay copies, the plugin itself must hash as before, the
 new and related tests must pass, the extraction eval must hold (in a repo
 checkout), and a scripts rerun may change no page that passed its grade
 except the lesson's pages. An accepted patch becomes the run's scripts

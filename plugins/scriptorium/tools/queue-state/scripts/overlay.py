@@ -10,9 +10,12 @@ The fixer edits runs/overlay/work. The run's scripts use runs/overlay/live
 once it holds an accepted patch (paths.scripts_root). check never trusts
 the fixer's report:
 
-0. the plugin is unchanged, and work differs from live only in the
-   extraction code (protected: triage, grading, the rubric, lib/grades.py,
-   agents, every existing test); new files only there or as tests/test_*.py
+0. the plugin is unchanged; no file sits outside the copied folders;
+   every protected file in work and live matches the plugin itself
+   (protected: everything but extract-text, extract-images and lib/, and
+   in lib/ the score, the paths, the shard reader and this gate's
+   comparison); work differs from live only in the patchable code, new
+   files only there or as tests/test_*.py
 1. the new tests, and the existing tests that name a changed file, pass
 2. the extraction eval stays at its floors (a repo checkout only)
 3. a scripts rerun from work changes no page that passed its grade, other
@@ -45,13 +48,11 @@ from shard_compare import compare, script_view
 
 PLUGIN = Path(__file__).resolve().parents[3]
 COPIED = ("tools", "lib", "tests", "agents", "examples", "commands", "pyproject.toml")
-PATCHABLE = (
-    "tools/extract-text/",
-    "tools/extract-images/",
-    "tools/assemble-output/",
-    "lib/",
-)
-PROTECTED_IN_PATCHABLE = ("lib/grades.py",)
+# Only what the gate's shard comparison can see: merge and assemble (and
+# lib/elements.py's merge rules) change pages after the shards, unmeasured.
+PATCHABLE = ("tools/extract-text/", "tools/extract-images/", "lib/")
+# The score, the paths, the shard reader and this gate's own comparison.
+PROTECTED_IN_PATCHABLE = ("lib/grades.py", "lib/paths.py", "lib/shard_compare.py", "lib/elements.py")
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")
 
 
@@ -118,16 +119,34 @@ def _new_test(rel: str) -> bool:
     )
 
 
+def _extras(root: Path, allowed: tuple[str, ...]) -> list[str]:
+    """Top-level entries outside the copied folders: never hashed, and a
+    conftest.py or pytest.py there would run with the gate's tests."""
+    return sorted(p.name for p in root.iterdir() if p.name not in allowed)
+
+
 def _edits(manifest: dict) -> tuple[list[str], list[str], str | None]:
     """(changed, added, reason the edit set is refused or None)."""
     plugin = Path(manifest["plugin"])
-    moved = sorted(
-        k for k, v in hashes(plugin).items() if manifest["plugin_hashes"].get(k) != v
-    )
-    moved += sorted(set(manifest["plugin_hashes"]) - set(hashes(plugin)))
+    now = hashes(plugin)
+    moved = sorted(k for k, v in now.items() if manifest["plugin_hashes"].get(k) != v)
+    moved += sorted(set(manifest["plugin_hashes"]) - set(now))
     if moved:
         return [], [], f"the plugin itself changed: {', '.join(moved)}"
-    live, work = manifest["live_hashes"], hashes(paths.overlay_work())
+    extras = _extras(paths.overlay_work(), COPIED) + [
+        f"live/{x}" for x in _extras(paths.overlay_live(), (*COPIED, "ACCEPTED"))
+    ]
+    if extras:
+        return [], [], f"files outside the copied folders: {', '.join(extras)}"
+    live, work = hashes(paths.overlay_live()), hashes(paths.overlay_work())
+    # Protected files must match the plugin itself in both copies: the
+    # manifest and live/ sit where the fixer can write.
+    tampered = {k for k, v in now.items() if not _patchable(k) for tree in (work, live) if tree.get(k) != v}
+    tampered |= {k for k in live if k not in now and not _patchable(k) and not _new_test(k)}
+    if tampered:
+        return [], [], f"protected: {', '.join(sorted(tampered))}"
+    if live != manifest["live_hashes"]:
+        return [], [], "the live copy changed outside the gate"
     changed = sorted(k for k in work if k in live and work[k] != live[k])
     added = sorted(set(work) - set(live))
     deleted = sorted(set(live) - set(work))
@@ -167,6 +186,7 @@ def _run_tests(changed: list[str], added: list[str], plugin: Path) -> str | None
     result = subprocess.run(
         [
             sys.executable,
+            "-P",  # the cwd (work/) is not put on sys.path
             "-m",
             "pytest",
             "-q",
@@ -345,13 +365,19 @@ def _install(doc: str, pages: list[int], new: Path) -> None:
         if text.exists():
             shutil.copy2(text, paths.shard_path(doc, n, "text"))
         image = elements_lib.read_shard(new / f"page{n}.image.json")
-        if (
+        if image is not None and (
             script_view(
                 elements_lib.read_shard(paths.shard_path(doc, n, "image")), image
             )
             != image
         ):
             shutil.copy2(new / f"page{n}.image.json", paths.shard_path(doc, n, "image"))
+            # The new shard's crops were written under the scratch folder.
+            assets = new.parents[2] / "output" / doc
+            for el in image.get("elements", []):
+                if el.get("asset") and (assets / el["asset"]).exists():
+                    (paths.output_dir(doc) / el["asset"]).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(assets / el["asset"], paths.output_dir(doc) / el["asset"])
         paths.grade_shard_path(doc, n).unlink(missing_ok=True)
 
 

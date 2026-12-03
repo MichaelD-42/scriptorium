@@ -37,7 +37,9 @@ that passes the gate is the job.
    produces the wrong element. `tools/extract-text/README.md` describes
    the extraction rules.
 2. **Write a failing test first**, as
-   `runs/overlay/work/tests/test_lesson_<lesson id with . as _>.py`. Build
+   `runs/overlay/work/tests/test_lesson_<tag>_<n>.py`, `<tag>` the
+   lesson's rubric tag and `<n>` a number (a lesson id carries the
+   document name). Build
    the page in the test with PyMuPDF (`fitz.open()`, `new_page`,
    `insert_text` with the fonts and sizes that matter), or with ReportLab
    as the generators in `examples/` do. Write the text from scratch on an
@@ -46,19 +48,22 @@ that passes the gate is the job.
    a public repository. Look at an existing test that imports the same
    script for the import pattern (conftest's `load_script` or
    `run_script`). Run it and see it fail:
-   `cd runs/overlay/work && uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m pytest -q -o addopts= tests/test_lesson_<id>.py`
+   `cd runs/overlay/work && uv run --project "${CLAUDE_PLUGIN_ROOT}" python -P -m pytest -q -o addopts= tests/test_lesson_<tag>_<n>.py`
 3. **Patch the extraction code only**, the smallest change that makes the
    test pass:
    - `tools/extract-text/`
    - `tools/extract-images/`
-   - `tools/assemble-output/`
-   - `lib/`, except lib/grades.py
+   - `lib/`, except lib/grades.py, lib/paths.py, lib/shard_compare.py and
+     lib/elements.py
 
    Everything else is protected, and the gate refuses the whole patch if
    any of it changed: triage (it would change the tiers mid-run),
-   `grade-output/`, the rubric and the gates, lib/grades.py, `agents/`,
-   and every existing test. Add new files only in those four folders or as
-   `tests/test_*.py`; never delete a file and never add a conftest.py.
+   `assemble-output/` and lib/elements.py (they change pages after the
+   shards, where the gate cannot measure), `grade-output/`, the rubric and
+   the gates, the score, the paths, `agents/`, and every existing test.
+   Add new files only in those three folders or as `tests/test_*.py`;
+   never delete a file, never add a file at the top of `work`, and never
+   add a conftest.py.
    Run your test again and see it pass. Then run the existing tests that
    import the file you changed, the same way; they must still pass.
 

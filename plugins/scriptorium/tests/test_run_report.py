@@ -330,3 +330,4 @@ class TestLessonsAndPatches:
         html = (tmp_project / "output" / "report.html").read_text()
         assert "a-a0-g1.1" in html and "wrong_heading_level" in html and "patched" in html
         assert "../runs/overlay/patches/1.diff" in html
+        assert ">p<" not in html and "(p)" not in html  # a lesson's pattern may quote the document: it stays in runs/

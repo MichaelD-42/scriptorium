@@ -31,7 +31,8 @@ is fixed once, and the rest of the document no longer has it.
 - **Lessons**: graders and extractors write each new defect as a lesson
   (`lessons.py`), and every later agent of the run reads them. A grader
   still tags a defect a lesson names. Lessons stay in `runs/`.
-- **Fixer and overlay**: when a lesson spans 3 or more text-tier pages, a
+- **Fixer and overlay**: when one document's lessons with one tag span 3
+  or more pages, one of them text-tier, a
   `fixer` agent patches the extraction scripts in the run's copy
   (`overlay.py`). The patch is used only if protected files and the
   plugin are unchanged, the tests pass, the extraction eval holds and no

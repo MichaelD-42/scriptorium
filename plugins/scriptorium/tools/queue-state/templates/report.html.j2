@@ -253,7 +253,7 @@ a { color: var(--accent); }
   <h3>Lessons</h3>
   <ul>
   {%- for l in d.lessons %}
-    <li>{{ l.id }}: {{ l.tag }} on {{ l.pages | length }} page(s), {{ l.status }} ({{ l.pattern }})</li>
+    <li>{{ l.id }}: {{ l.tag }} on {{ l.pages | length }} page(s), {{ l.status }}</li>
   {%- endfor %}
   </ul>
   {%- endif %}
