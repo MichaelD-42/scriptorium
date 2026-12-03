@@ -166,3 +166,38 @@ def grade_shard_path(doc: str, page_number: int, root: Path = Path(".")) -> Path
 
 def grade_report_json(doc: str, root: Path = Path(".")) -> Path:
     return output_dir(doc, root) / "grade-report.json"
+
+
+# Run-scoped in-run learning (queue-state lessons.py / overlay.py). Lessons
+# may quote the document, so they never leave runs/.
+def lessons_dir(root: Path = Path(".")) -> Path:
+    return root / "runs" / "lessons"
+
+
+def lessons_md(root: Path = Path(".")) -> Path:
+    return lessons_dir(root) / "lessons.md"
+
+
+def overlay_dir(root: Path = Path(".")) -> Path:
+    return root / "runs" / "overlay"
+
+
+def overlay_work(root: Path = Path(".")) -> Path:
+    """The plugin copy the fixer agent edits."""
+    return overlay_dir(root) / "work"
+
+
+def overlay_live(root: Path = Path(".")) -> Path:
+    """The accepted copy the run's scripts use once a patch passed."""
+    return overlay_dir(root) / "live"
+
+
+def patches_dir(root: Path = Path(".")) -> Path:
+    return overlay_dir(root) / "patches"
+
+
+def scripts_root(plugin: Path, root: Path = Path(".")) -> Path:
+    """Where the run's tools/ and lib/ come from: the plugin, or the overlay
+    once overlay.py accepted a patch."""
+    live = overlay_live(root)
+    return live if (live / "ACCEPTED").exists() else plugin

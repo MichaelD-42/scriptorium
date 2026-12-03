@@ -1,6 +1,7 @@
 """Unit tests for lib/paths.py -- path conventions and format detection."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -67,3 +68,19 @@ class TestOutputFile:
 
     def test_output_zip_is_sibling_of_output_dir(self, tmp_path):
         assert paths.output_zip("doc", root=tmp_path) == tmp_path / "output" / "doc.zip"
+
+
+def test_scripts_root_is_the_plugin_until_a_patch_is_accepted(tmp_path):
+    plugin = tmp_path / "plugin"
+    assert paths.scripts_root(plugin, root=tmp_path) == plugin
+    marker = paths.overlay_live(tmp_path) / "ACCEPTED"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("1")
+    assert paths.scripts_root(plugin, root=tmp_path) == tmp_path / "runs" / "overlay" / "live"
+
+
+def test_run_paths_live_under_runs():
+    assert paths.lessons_dir() == Path("runs/lessons")
+    assert paths.lessons_md() == Path("runs/lessons/lessons.md")
+    assert paths.overlay_work() == Path("runs/overlay/work")
+    assert paths.patches_dir() == Path("runs/overlay/patches")

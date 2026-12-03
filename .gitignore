@@ -8,7 +8,8 @@ input/*.xlsx
 input/*.docx
 input/*.html
 !input/.gitkeep
-runs/state.json
+# the queue, env.json, run-scoped lessons and the script overlay
+runs/*
 !runs/state.example.json
 
 # Python
