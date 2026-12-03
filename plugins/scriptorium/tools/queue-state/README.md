@@ -107,6 +107,52 @@ document has 3 pages or more and one of them is at tier `text`, once per
 document (`runs/lessons/fixer-<doc>.json` marks it done). Lessons may quote
 the document: they stay in `runs/` and are never kept across runs.
 
+## `overlay.py` — run-local script patches
+
+```bash
+overlay.py init                                        # copy the plugin to runs/overlay/work and runs/overlay/live (once per run)
+overlay.py check --doc <d> --pages <list> --lessons <ids>  # {"accepted": bool, "reason": str, "changed_lesson_pages": [...], "eval": "ran" | "skipped: installed plugin" | "not run"}
+```
+
+The `fixer` agent edits `runs/overlay/work`; the run's scripts use
+`runs/overlay/live` once it holds an accepted patch (`live/ACCEPTED`,
+`paths.scripts_root`). `init` copies `tools`, `lib`, `tests`, `agents`,
+`examples`, `commands` and `pyproject.toml`, and records every file's
+sha256 for the plugin and for `live` in `runs/overlay/manifest.json`. The
+`uv` project stays the plugin's. `check` decides; the fixer's own report
+has no say:
+
+0. The plugin still hashes as at `init`. Every file that differs between
+   `work` and `live` sits under `tools/extract-text/`,
+   `tools/extract-images/`, `tools/assemble-output/` or `lib/` (not
+   `lib/grades.py`); a new file there or as `tests/test_*.py`; nothing
+   deleted. Triage, grading, the rubric, the agents and every existing
+   test are protected, so a patch cannot pass by loosening a gate, the
+   score or a test. No change at all: `no change`.
+1. pytest from `work` on the new tests (at least one) and every existing
+   test file that names a changed file. Not the whole suite: it takes
+   minutes per gate.
+2. `evals/extraction/run.py --plugin work` at its floors, when the plugin
+   is a repo checkout (`--plugin-dir`); otherwise `skipped: installed
+   plugin`.
+3. The extraction scripts from `work` run again in
+   `runs/overlay/scratch/<doc>` (triage not rerun: `triage.json` and
+   `toc.json` copied) on the document's pages that passed their grade and
+   the lesson pages, and on every page of earlier passed PDFs. Compared
+   with `lib/shard_compare.py` (fields an agent wrote are left out), a
+   changed page that is not a lesson page fails the gate.
+4. At least one lesson page must change. Those pages get the new text
+   shard (and image shard, if its script fields changed) and lose their
+   grade shard, so wave 2 extracts and grades them again.
+
+Pass: `patches/<n>.diff` (the change, its test included), `work` copied
+to `live`, the lessons `patched` (`runs/lessons/fixer-<doc>.json`). Fail:
+`work` reset to `live`, the lessons `patch-rejected`; their pages escalate
+through `decide` as before. A rerun at tier `text` here does not count as
+an attempt. One check on the 5-page `sample.pdf` with no related tests
+and no eval took 1.8 s (2026-12-03); the related tests and the eval add
+their own time.
+
 ## `findings.py` — suggested corrections from passed documents
 
 ```bash

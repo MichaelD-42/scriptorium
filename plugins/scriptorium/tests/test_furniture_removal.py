@@ -20,6 +20,7 @@ fixtures:
 """
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -29,7 +30,8 @@ import pytest
 import paths
 from conftest import load_script, run_script
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# overlay.py check runs a copy of these tests outside the repo
+REPO_ROOT = Path(os.environ.get("SCRIPTORIUM_REPO") or Path(__file__).resolve().parents[3])
 EXAMPLES_ROOT = Path(__file__).resolve().parent.parent / "examples"
 
 

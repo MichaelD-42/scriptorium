@@ -1,0 +1,246 @@
+"""queue-state overlay.py: a run-local copy of the plugin that a fixer agent
+patches, and the gate that decides, without trusting the agent, whether
+the run uses the patch.
+
+The tests copy the real plugin's scripts into tmp as a stand-in plugin, so
+nothing here can edit the real one, and run the gate on the synthetic
+sample.pdf."""
+
+import json
+import shutil
+
+import paths
+import pytest
+from conftest import EXAMPLES_ROOT, PLUGIN_ROOT, load_script, run_script
+
+overlay = load_script("queue-state/scripts/overlay.py", "queue_overlay")
+COPIED = ("tools", "lib", "agents", "examples", "commands", "pyproject.toml")
+
+
+@pytest.fixture
+def plugin(tmp_path):
+    """A stand-in plugin: the real scripts and a one-file tests folder."""
+    root = tmp_path / "plugin"
+    for name in COPIED:
+        src = PLUGIN_ROOT / name
+        if src.is_dir():
+            shutil.copytree(
+                src, root / name, ignore=shutil.ignore_patterns("__pycache__")
+            )
+        else:
+            shutil.copy(src, root / name)
+    (root / "tests").mkdir()
+    (root / "tests" / "conftest.py").write_text("", encoding="utf-8")
+    (root / "tests" / "test_existing.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    return root
+
+
+@pytest.fixture
+def project(tmp_project, plugin):
+    """sample.pdf triaged and extracted by the scripts, every page graded
+    as passed except page 2, and the overlay initialized."""
+    doc = "sample"
+    shutil.copyfile(EXAMPLES_ROOT / "sample.pdf", tmp_project / "input" / "sample.pdf")
+    run = lambda rel, *a: run_script(rel, *a, cwd=tmp_project)
+    assert run("pdf-triage/scripts/triage.py", "--doc", doc).returncode == 0
+    triage = json.loads(paths.triage_json(doc).read_text())
+    pages = [p["page_number"] for p in triage["pages"]]
+    csv = ",".join(map(str, pages))
+    assert (
+        run(
+            "extract-text/scripts/extract_text.py",
+            "--doc",
+            doc,
+            "--pages",
+            ",".join(str(p["page_number"]) for p in triage["pages"] if p["tier"] == "text"),
+            "--body-size",
+            str(triage["body_size"]),
+        ).returncode
+        == 0
+    )
+    assert (
+        run(
+            "extract-images/scripts/extract_images.py", "--doc", doc, "--pages", csv
+        ).returncode
+        == 0
+    )
+    for n in pages:
+        shard = {
+            "page_number": n,
+            "score": 1.0 if n != 2 else 0.7,
+            "issues": [] if n != 2 else ["wrong_heading_level"],
+        }
+        paths.grade_shard_path(doc, n).parent.mkdir(parents=True, exist_ok=True)
+        paths.grade_shard_path(doc, n).write_text(json.dumps(shard))
+    state = {
+        "docs": {
+            doc: {
+                "status": "pending",
+                "attempt": 0,
+                "input_format": "pdf",
+                "format": "md",
+                "escalated_pages": {},
+                "lang_flag": None,
+            }
+        }
+    }
+    (tmp_project / "runs" / "state.json").write_text(json.dumps(state))
+    overlay.init(plugin)
+    return doc, pages
+
+
+def _check(doc, pages="2", lessons="g1.1"):
+    return overlay.check(doc, [int(p) for p in pages.split(",")], lessons.split(","))
+
+
+def _edit(rel, old, new):
+    path = paths.overlay_work() / rel
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+# A patch that changes page 2's text shard only: it renames the paragraph
+# element type of headings on page 2. Crude, but it is a real script edit.
+PAGE2_PATCH = (
+    "tools/extract-text/scripts/extract_text.py",
+    '    print(f"extracted text for pages {page_numbers}")',
+    ('    _p2 = paths.shard_path(args.doc, 2, "text")\n'
+    "    if _p2.exists():\n"
+    '        _p2.write_text(_p2.read_text(encoding="utf-8").replace(\'"heading"\', \'"paragraph"\'), encoding="utf-8")\n'
+    '    print(f"extracted text for pages {page_numbers}")'),
+)
+
+
+def test_init_copies_into_work_and_live_with_a_manifest(project, plugin):
+    for root in (paths.overlay_work(), paths.overlay_live()):
+        assert (
+            root / "tools" / "extract-text" / "scripts" / "extract_text.py"
+        ).exists()
+        assert (root / "tests" / "test_existing.py").exists()
+    manifest = json.loads((paths.overlay_dir() / "manifest.json").read_text())
+    assert manifest["plugin"] == str(plugin)
+    assert "lib/grades.py" in manifest["plugin_hashes"]
+
+
+def test_init_then_check_without_edit_is_no_change(project):
+    out = _check(project[0])
+    assert out["accepted"] is False and out["reason"] == "no change"
+    assert not (paths.overlay_live() / "ACCEPTED").exists()
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "tools/grade-output/scripts/gates.py",
+        "lib/grades.py",
+        "agents/grader.md",
+        "tests/test_existing.py",
+        "tools/pdf-triage/scripts/triage.py",
+    ],
+)
+def test_edit_to_protected_file_fails_before_tests(project, rel):
+    path = paths.overlay_work() / rel
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n# loosened\n", encoding="utf-8"
+    )
+    out = _check(project[0])
+    assert (
+        out["accepted"] is False
+        and "protected" in out["reason"]
+        and rel in out["reason"]
+    )
+    assert "loosened" not in path.read_text(encoding="utf-8")  # reverted to live
+
+
+def test_new_conftest_fails(project):
+    (paths.overlay_work() / "tests" / "sub").mkdir()
+    (paths.overlay_work() / "tests" / "sub" / "conftest.py").write_text(
+        "", encoding="utf-8"
+    )
+    assert "protected" in _check(project[0])["reason"]
+
+
+def test_deleted_file_fails(project):
+    (paths.overlay_work() / "lib" / "risk.py").unlink()
+    assert "deleted" in _check(project[0])["reason"]
+
+
+def test_edit_to_plugin_itself_fails(project, plugin):
+    (plugin / "lib" / "grades.py").write_text("# changed\n", encoding="utf-8")
+    assert "plugin" in _check(project[0])["reason"]
+
+
+def test_failing_new_test_rejects_and_reverts_work(project):
+    _edit(*PAGE2_PATCH)
+    (paths.overlay_work() / "tests" / "test_lesson_x.py").write_text(
+        "def test_no():\n    assert False\n", encoding="utf-8"
+    )
+    out = _check(project[0])
+    assert out["accepted"] is False and "tests failed" in out["reason"]
+    assert not (paths.overlay_work() / "tests" / "test_lesson_x.py").exists()
+
+
+def test_change_on_passed_non_lesson_page_rejects(project):
+    _edit(*PAGE2_PATCH)
+    (paths.overlay_work() / "tests" / "test_lesson_x.py").write_text(
+        "def test_yes():\n    assert True\n", encoding="utf-8"
+    )
+    doc = project[0]
+    # page 2 passed its grade, is not a lesson page, and the patch changes it
+    paths.grade_shard_path(doc, 2).write_text(json.dumps({"page_number": 2, "score": 1.0, "issues": []}))
+    out = _check(doc, pages="1")
+    assert out["accepted"] is False and "page 2" in out["reason"]
+
+
+def test_accept_writes_diff_live_marker_and_resets_changed_lesson_pages(project):
+    doc = project[0]
+    _edit(*PAGE2_PATCH)
+    (paths.overlay_work() / "tests" / "test_lesson_x.py").write_text(
+        "def test_yes():\n    assert True\n", encoding="utf-8"
+    )
+    before = paths.shard_path(doc, 2, "text").read_text()
+    out = _check(doc)
+    assert out["accepted"] is True, out
+    assert out["changed_lesson_pages"] == [2]
+    assert (paths.overlay_live() / "ACCEPTED").exists()
+    diff = (paths.patches_dir() / "1.diff").read_text()
+    assert "extract_text.py" in diff and "test_lesson_x.py" in diff
+    assert paths.shard_path(doc, 2, "text").read_text() != before
+    assert not paths.grade_shard_path(doc, 2).exists()
+    assert paths.grade_shard_path(doc, 1).exists()
+    status = json.loads((paths.lessons_dir() / f"fixer-{doc}.json").read_text())[
+        "updates"
+    ]
+    assert status == [{"lesson_id": "g1.1", "doc": doc, "status": "patched"}]
+
+
+def _new_test():
+    (paths.overlay_work() / "tests" / "test_lesson_x.py").write_text("def test_yes():\n    assert True\n", encoding="utf-8")
+
+
+def test_patch_without_new_test_is_rejected(project):
+    _edit(*PAGE2_PATCH)
+    assert "no new test" in _check(project[0])["reason"]
+
+
+def test_patch_that_changes_no_lesson_page_is_rejected(project):
+    _new_test()
+    _edit("lib/risk.py", "WEIGHTS = {", "# unused\nWEIGHTS = {")
+    out = _check(project[0])
+    assert out["accepted"] is False and "no lesson page" in out["reason"]
+    status = json.loads((paths.lessons_dir() / f"fixer-{project[0]}.json").read_text())[
+        "updates"
+    ]
+    assert status[0]["status"] == "patch-rejected"
+
+
+def test_eval_step_skipped_for_installed_plugin(project):
+    _edit(*PAGE2_PATCH)
+    _new_test()
+    out = _check(project[0])
+    assert (
+        out["eval"] == "skipped: installed plugin"
+    )  # the stand-in has no evals/ two levels up

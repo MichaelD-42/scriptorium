@@ -16,12 +16,14 @@ guards against the generator and the committed fixture drifting apart.
 
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 
 import fitz  # PyMuPDF
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# overlay.py check runs a copy of these tests outside the repo
+REPO_ROOT = Path(os.environ.get("SCRIPTORIUM_REPO") or Path(__file__).resolve().parents[3])
 EXAMPLES_ROOT = Path(__file__).resolve().parent.parent / "examples"
 COMMITTED_PDF = EXAMPLES_ROOT / "furniture_sample.pdf"
 COMMITTED_JSON = EXAMPLES_ROOT / "furniture_golden.json"

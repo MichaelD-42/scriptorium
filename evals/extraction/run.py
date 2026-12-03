@@ -162,10 +162,13 @@ def entries(corpus: Path, findings: Path) -> list[dict]:
 
 
 def main() -> None:
+    global PLUGIN
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus", type=Path, default=REPO / "evals" / "extraction" / "corpus.json")
     parser.add_argument("--findings", type=Path, default=REPO / "evals" / "findings")
+    parser.add_argument("--plugin", type=Path, default=PLUGIN, help="the plugin root whose scripts run (overlay.py check passes its copy)")
     args = parser.parse_args()
+    PLUGIN = args.plugin.resolve()
     below = []
     for entry in entries(args.corpus, args.findings.resolve()):
         with tempfile.TemporaryDirectory() as tmp:
