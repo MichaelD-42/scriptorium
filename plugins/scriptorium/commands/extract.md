@@ -48,7 +48,11 @@ size a batch by hand (`queue-state` tool):
 `queue-state/scripts/state.py` owns the queue and the pass / retry /
 needs-human decision; `queue-state/scripts/plan.py` decides which pages need
 an agent and how to batch them. Run every script below as
-`uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/tools/<tool>/scripts/<script>" ...`.
+`uv run --project "${CLAUDE_PLUGIN_ROOT}" python "<scripts root>/tools/<tool>/scripts/<script>" ...`.
+The **scripts root** is `${CLAUDE_PLUGIN_ROOT}` until `overlay.py check`
+accepts a patch in this run (step 2c); from then on it is
+`runs/overlay/live`, for every script call of the run, every document
+included. The `--project` stays `${CLAUDE_PLUGIN_ROOT}`.
 
 ## Step 0 — environment bootstrap (once, before the queue loop)
 
@@ -166,7 +170,38 @@ many as it can and list the rest in its summary; `figures_complete` will
 send the rest back as a retry. Wait for all of them.
 
 Each `extractor` only writes its own pages' shard files, so batches never
-touch the same file.
+touch the same file. Every extractor and grader brief also carries `scripts
+root: <scripts root>`, `lessons: runs/lessons/lessons.md` (once that file
+exists) and a batch id, `<doc>-a<attempt>-x<first page>` for an extractor,
+`<doc>-a<attempt>-g<first page>` for a grader: their lesson shards are
+`runs/lessons/<batch id>.json`.
+
+**2c. Waves (a `pdf` on attempt 0 only).** Every other document and
+every retry runs steps 2b to 5 once, over all its pages, as written. For a
+PDF on attempt 0, after 2a has run on every page:
+
+1. **Wave 1.** `plan.py --doc <name> --stage extract --wave 1` and spawn
+   its extractors (2b). Then `merge.py` and `assemble.py` only, no
+   `gates.py` (gates read a whole document). Then `plan.py --doc <name>
+   --stage grade --wave 1` and spawn its graders (step 4).
+2. **Lessons.** `lessons.py merge`; its stdout is one line per lesson
+   (`<id> <doc> <tag> pages=<k> <status>`), all you read of it. Then
+   `lessons.py fixer --doc <name>`.
+3. **Fixer**, only when that prints `"run": true`: `overlay.py init`, then
+   spawn one `fixer` agent with the doc name, its `lessons` (ids), their
+   `pages`, the overlay folder `runs/overlay/work` and the lessons file.
+   Wait for it, then `overlay.py check --doc <name> --pages <its pages>
+   --lessons <its ids, comma-separated>`. Its one JSON line decides, not
+   the fixer's summary. `"accepted": true`: the scripts root is now
+   `runs/overlay/live`; run `plan.py --doc <name> --stage scripts --wave 2`
+   and its commands (2a) from that root. `"accepted": false`: tell the user
+   its `reason` in one line and go on; the lessons' pages escalate through
+   `decide` as usual.
+4. **Wave 2.** `plan.py --doc <name> --stage extract --wave 2` and its
+   extractors (it includes wave-1 pages whose images a patch reset), then
+   step 3 in full (merge, assemble, gates), then `plan.py --doc <name>
+   --stage grade --wave 2` (every page without a grade shard) and its
+   graders, then `merge_grades.py` and step 5.
 
 ### 3. Merge and assemble (scripts, not agents)
 
@@ -198,7 +233,8 @@ retry that only re-extracted 2 pages still produces a complete document.
 
 ### 4. Grade
 
-- **`pdf`/`pptx`/`image`**: `plan.py --doc <name> --stage grade
+- **`pdf`/`pptx`/`image`** (for a PDF on attempt 0, per wave as in 2c):
+  `plan.py --doc <name> --stage grade
   [--max-pages <n>]` prints `batches`, weighted by each page's figure count.
   **Spawn one `grader` per batch in parallel**, each with its `pages` and
   the assembled output's location (for `md-tree` and `jsonl`, `output/<doc>/<doc>.md`,
@@ -241,4 +277,9 @@ defect is not retried) are in `queue-state/README.md`.
   writes it. If you're unsure what to do next for a document, run
   `state.py summary` or `state.py next` before guessing.
 - Never re-run the same tier on a page that already failed at that tier:
-  `decide` never proposes it.
+  `decide` never proposes it. The one rerun at tier `text` is
+  `overlay.py check`'s, inside attempt 0, with patched scripts.
+- Lessons and the overlay belong to this run (`runs/lessons/`,
+  `runs/overlay/`); they may quote documents and are never kept across
+  runs. `report.py` lists them; an accepted patch is in
+  `runs/overlay/patches/<n>.diff` for a person to review and port.

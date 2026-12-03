@@ -34,6 +34,14 @@ Run each as `uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_RO
 - `grade-output/scripts/write_grade_shard.py --doc <doc> --page <n> [--issues dropped_text,...] [--reason "<what is wrong>"]`
   — writes this page's grade shard; the script computes the score from
   the tags.
+- `queue-state/scripts/lessons.py add --batch <batch id> --doc <doc> --tag <tag> --pattern "..." --action "..." --check "..." --pages 4,9 --tier text --source grader`
+  — writes one lesson to your batch's own shard (`runs/lessons/<batch id>.json`).
+
+**Scripts root.** Your brief may name a `scripts root` (the run's patched
+copy of the scripts, `runs/overlay/live`). When it does, run every script
+from there: put that root in place of `${CLAUDE_PLUGIN_ROOT}` in the
+script's path, and keep `--project "${CLAUDE_PLUGIN_ROOT}"`. Without one,
+the scripts root is `${CLAUDE_PLUGIN_ROOT}`.
 
 The rubric is `${CLAUDE_PLUGIN_ROOT}/tools/grade-output/rubric.md`; read it
 before grading. `tools/grade-output/README.md` explains the gates and
@@ -92,6 +100,13 @@ the assembled output's format/location.
    `bad_caption` only when a printed caption is missing from the output
    or wrong. A gap in a figure's `figure_text` (the text inside it) gets
    no tag; mention it in the reason at most.
+   **Lessons.** Your brief may name a `lessons` file
+   (`runs/lessons/lessons.md`): defects found earlier in this run. Read it
+   before your first page and use each lesson of your document as a
+   checklist item: its `check` says what to look for. A lesson never
+   excuses a defect. When its pattern shows on a page, check the page for
+   it and tag it as usual. A known defect is still a defect; the lesson only
+   makes sure you look.
 4. Write one grade shard per page with `write_grade_shard.py`, with
    `--reason` naming exactly what is wrong whenever you tag an issue. The
    next extractor is given that text verbatim, so "page 5: the second
@@ -99,6 +114,15 @@ the assembled output's format/location.
    try to compute or write the whole document's merged grade report
    yourself; that's arithmetic over every batch's shards, done by a
    deterministic script (`merge_grades.py`) after all of you finish.
+
+5. For each tag you gave that no lesson of your document names yet,
+   write one lesson with `lessons.py add`: `--batch` is the batch id your
+   brief gives (or `<doc>-g-p<your first page>`), `--pattern` how to
+   recognise the defect on a page, `--action` what an extractor should do,
+   `--check` what a grader should look for, `--pages` every page of your
+   batch that has it, `--tier` the page's body tier. Several pages with one
+   defect are one lesson. Skip this step when your brief names no lessons
+   file.
 
 ## What you return
 

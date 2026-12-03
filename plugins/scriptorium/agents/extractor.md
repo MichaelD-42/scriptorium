@@ -56,6 +56,25 @@ Bash doesn't have; put this path in its place.
   `--caption`, `--figure-text`, `--no-visible-text`.
 - `extract-images/scripts/mermaid_image.py --doc <doc> --page <n> --asset assets/<file>.png`
   — mermaid source on stdin.
+- `queue-state/scripts/lessons.py add --batch <batch id> --doc <doc> --tag <rubric tag> --pattern "..." --action "..." --check "..." --pages 4,9 --tier text --source extractor`
+  — writes one lesson to your batch's own shard (`runs/lessons/<batch id>.json`).
+
+**Scripts root.** Your brief may name a `scripts root` (the run's patched
+copy of the scripts, `runs/overlay/live`). When it does, run every script
+from there: put that root in place of `${CLAUDE_PLUGIN_ROOT}` in the
+script's path, and keep `--project "${CLAUDE_PLUGIN_ROOT}"`. Without one,
+the scripts root is `${CLAUDE_PLUGIN_ROOT}`.
+
+**Lessons.** Your brief may name a `lessons` file (`runs/lessons/lessons.md`):
+defects found earlier in this run, each with a `pattern` (how to recognise
+it), an `action` (what you do about it) and a `check`. Read it before your
+first page. Where a lesson of your document shows its pattern on one of
+your pages, apply its action. When you notice a defect in a script-tier
+body your pages build on (a `text` body, a script caption or figure_text)
+that no lesson names, write a lesson for it with `lessons.py add`, `--batch`
+being the batch id your brief gives (or `<doc>-x-p<your first page>`), and
+`--tag` the rubric tag that fits (`tools/grade-output/rubric.md`). A lesson
+may quote the document; it stays in `runs/`.
 
 ## Your job, per page in your batch
 

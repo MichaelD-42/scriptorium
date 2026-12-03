@@ -49,6 +49,11 @@ def test_add_rejects_unknown_tag(tmp_project):
         _add("g1", tag="looks_odd")
 
 
+def test_add_prints_the_new_lesson_id(tmp_project, capsys):
+    _add("g1")
+    assert capsys.readouterr().out.strip() == "g1.1"
+
+
 def test_add_writes_only_its_batch_shard(tmp_project):
     _add("g1")
     _add("g1", tag="dropped_text")
@@ -76,6 +81,7 @@ def test_merge_names_overlap_candidates_but_keeps_both(tmp_project, capsys):
     _add("g1", pages="1,2,3")
     _add("g2", pages="3,4,5")
     _add("g3", pages="9")
+    capsys.readouterr()  # drop add's id lines
     lessons.cmd_merge(Namespace())
     out = capsys.readouterr().out.splitlines()
     assert "candidates: g1.1 g2.1" in out

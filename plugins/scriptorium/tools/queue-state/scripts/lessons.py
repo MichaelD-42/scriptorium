@@ -101,6 +101,7 @@ def cmd_add(args) -> None:
             }
         )
     _write(path, data)
+    print(args.lesson_id or data["lessons"][-1]["id"])
 
 
 def render(found: list[dict]) -> str:
