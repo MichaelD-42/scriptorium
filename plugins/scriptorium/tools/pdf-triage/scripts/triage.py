@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import fonts  # noqa: E402
 import furniture as furniture_lib  # noqa: E402
 import paths  # noqa: E402
+import risk  # noqa: E402
 import toc as toc_lib  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -730,6 +731,14 @@ def main() -> None:
         if page["page_number"] in toc_pages:
             page["role"] = "toc"
     analysis = pre_analysis.analyze(document, pdf_path, pages, furniture, toc_entries, body_size)
+    bitmap_pages = set(analysis["scopes"]["bitmap_pages"])
+    for page in pages:
+        n = page["page_number"]
+        quirks = [q["name"] for q in analysis["quirks"] if n in q.get("pages", ())]  # text_language has no pages
+        page["signals"] = risk.page_signals(
+            document[n - 1], body_size, tier=page["tier"], bitmap=n in bitmap_pages, quirks=quirks
+        )
+        page["risk"] = risk.score(page["signals"])
     document.close()
 
     loop_size = "tight" if any(p["tier"] != "text" for p in pages) else "loose"
