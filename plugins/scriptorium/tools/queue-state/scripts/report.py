@@ -187,7 +187,11 @@ def main() -> None:
     env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
     env.filters["when"] = lambda iso: datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M:%S UTC") if iso else ""
     # Relative to output/report.html: the run's accepted script patches.
-    patches = [f"../{p.as_posix()}" for p in sorted(paths.patches_dir().glob("*.diff"))]
+    patches = []
+    for p in sorted(paths.patches_dir().glob("*.diff"), key=lambda p: int(p.stem) if p.stem.isdigit() else 0):
+        record = p.with_suffix(".json")
+        result = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        patches.append({"href": f"../{p.as_posix()}", "eval": result.get("eval")})
     html = env.get_template("report.html.j2").render(summary=summary, docs=docs, versions=tool_versions(), patches=patches)
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(html, encoding="utf-8", newline="")

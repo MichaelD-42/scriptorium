@@ -19,6 +19,24 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.1
+
+- **Fix**: the fixer trigger counts one tag's pages across grader
+  batches, and every document and retry gets the lessons file.
+- **Fix**: the overlay gate refuses files outside the copied folders,
+  checks protected files in both copies against the plugin, and protects
+  the score, the paths, the shard comparison and the merge rules.
+  `assemble-output` is no longer patchable; merge and assemble always run
+  from the plugin.
+- `overlay.py root` prints the scripts root, so it survives a compacted
+  context. `--lessons` takes the ids as separate arguments.
+- `state.py init` with no open document starts a new run: it deletes the
+  last run's lessons and overlay copies (patch diffs stay). `overlay.py
+  init` starts the overlay again after a plugin upgrade.
+- A crashed gate rejects the patch with a reason. The report says when a
+  patch's extraction eval was skipped. The gate's related tests match
+  whole module names and stop at the first failure.
+
 ## 0.9.0
 
 The loop learns during a run: a script defect found on the first pages

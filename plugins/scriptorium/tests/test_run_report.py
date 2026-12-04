@@ -325,9 +325,11 @@ class TestLessonsAndPatches:
             {"lessons": [], "updates": [{"lesson_id": "a-a0-g1.1", "doc": "a", "status": "patched"}]}))
         paths.patches_dir().mkdir(parents=True)
         (paths.patches_dir() / "1.diff").write_text("--- a/x\n+++ b/x\n")
+        (paths.patches_dir() / "1.json").write_text(json.dumps({"eval": "skipped: installed plugin"}))
         result = run_script("queue-state/scripts/report.py", cwd=tmp_project)
         assert result.returncode == 0, result.stderr
         html = (tmp_project / "output" / "report.html").read_text()
         assert "a-a0-g1.1" in html and "wrong_heading_level" in html and "patched" in html
         assert "../runs/overlay/patches/1.diff" in html
+        assert "extraction eval skipped: installed plugin" in html
         assert ">p<" not in html and "(p)" not in html  # a lesson's pattern may quote the document: it stays in runs/

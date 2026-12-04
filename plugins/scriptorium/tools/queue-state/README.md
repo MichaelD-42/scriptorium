@@ -102,16 +102,18 @@ how to recognise it (`pattern`), what an extractor does about it
 writes only `runs/lessons/<batch>.json`, so its id is `<batch>.<n>`, and a
 status change is a record in the writer's own shard. `merge` keeps two
 lessons with the same doc, tag and shared pages, and names them as
-candidates for the fixer. `fixer` is due when an open lesson of the
-document has 3 pages or more and one of them is at tier `text`, once per
-document (`runs/lessons/fixer-<doc>.json` marks it done). Lessons may quote
-the document: they stay in `runs/` and are never kept across runs.
+candidates for the fixer. `fixer` is due when the document's open lessons
+with one tag span 3 pages or more and one of them is at tier `text`, once
+per document (`runs/lessons/fixer-<doc>.json` marks it done). Lessons may
+quote the document: they stay in `runs/`. `state.py init` deletes them, and
+the overlay copies, when no document was open before it: a new run.
 
 ## `overlay.py` — run-local script patches
 
 ```bash
-overlay.py init                                        # copy the plugin to runs/overlay/work and runs/overlay/live (once per run)
-overlay.py check --doc <d> --pages <list> --lessons <ids>  # {"accepted": bool, "reason": str, "changed_lesson_pages": [...], "eval": "ran" | "skipped: installed plugin" | "not run"}
+overlay.py init                                        # copy the plugin to runs/overlay/work and runs/overlay/live (once per run; again after a plugin upgrade)
+overlay.py root                                        # the run's scripts root: the plugin, or runs/overlay/live once a patch is accepted
+overlay.py check --doc <d> --pages <list> --lessons <id> [<id> ...]  # {"accepted": bool, "reason": str, "changed_lesson_pages": [...], "eval": "ran" | "skipped: installed plugin" | "not run"}
 ```
 
 The `fixer` agent edits `runs/overlay/work`; the run's scripts use
@@ -135,7 +137,8 @@ has no say:
    cannot pass by loosening a gate, the score or a test, or by a change
    the shard comparison cannot see. No change at all: `no change`.
 1. pytest from `work` on the new tests (at least one) and every existing
-   test file that names a changed file. Not the whole suite: it takes
+   test file that names a changed file's module as a whole word, stopping
+   at the first failure. Not the whole suite: it takes
    minutes per gate.
 2. `evals/extraction/run.py --plugin work` at its floors, when the plugin
    is a repo checkout (`--plugin-dir`); otherwise `skipped: installed
@@ -150,10 +153,15 @@ has no say:
    shard (and image shard, if its script fields changed) and lose their
    grade shard, so wave 2 extracts and grades them again.
 
-Pass: `patches/<n>.diff` (the change, its test included), `work` copied
+Pass: `patches/<n>.diff` (the change, its test included) and
+`patches/<n>.json` (the check's result; the report shows a skipped eval),
+`work` copied
 to `live`, the lessons `patched` (`runs/lessons/fixer-<doc>.json`). Fail:
 `work` reset to `live`, the lessons `patch-rejected`; their pages escalate
-through `decide` as before. A rerun at tier `text` here does not count as
+through `decide` as before. A check that crashes is a fail, its reason
+`gate crashed: ...`. When `init` finds the plugin changed since the
+overlay was made (an upgrade), it starts the overlay again from the new
+plugin: an accepted patch is dropped, its diff kept. A rerun at tier `text` here does not count as
 an attempt. One check on the 5-page `sample.pdf` with no related tests
 and no eval took 1.8 s (2026-12-03); the related tests and the eval add
 their own time.

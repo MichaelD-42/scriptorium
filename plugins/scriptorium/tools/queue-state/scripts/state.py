@@ -151,6 +151,16 @@ def cmd_init(args) -> None:
         print(f"error: cannot create input/: {e}", file=sys.stderr)
         sys.exit(1)
     state = load_state()
+    if not any(e["status"] in OPEN_STATUSES for e in state["docs"].values()):
+        # No open document: a new run starts, and lessons and the overlay are
+        # run-scoped. The accepted patches stay for a person to port.
+        shutil.rmtree(paths.lessons_dir(), ignore_errors=True)
+        for name in ("work", "live", "scratch", "manifest.json"):
+            target = paths.overlay_dir() / name
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink(missing_ok=True)
     for path in sorted(Path("input").iterdir()):
         # Split the name ourselves: Python 3.14's pathlib gives "..pdf" no
         # suffix, which would skip it silently instead of warning below.

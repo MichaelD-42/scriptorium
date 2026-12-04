@@ -3,7 +3,8 @@
 and the gate that decides whether the run uses the patch. See README.md.
 
     overlay.py init                                  copy the plugin to runs/overlay/{work,live}
-    overlay.py check --doc <d> --pages <list> --lessons <ids>
+    overlay.py root                                  print the run's scripts root
+    overlay.py check --doc <d> --pages <list> --lessons <id> [<id> ...]
                                                      gate the fixer's edits in work/
 
 The fixer edits runs/overlay/work. The run's scripts use runs/overlay/live
@@ -33,6 +34,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -92,9 +94,15 @@ def _save_manifest(manifest: dict) -> None:
 
 
 def init(plugin: Path = PLUGIN) -> str:
-    """Idempotent: a run's overlay is made once and kept for the whole run."""
+    """Idempotent: a run's overlay is made once and kept for the whole run,
+    unless the plugin changed since (an upgrade): then it starts again from
+    the new plugin, and an accepted patch is dropped (its diff stays)."""
+    reset = ""
     if _manifest_path().exists():
-        return "overlay exists"
+        manifest = json.loads(_manifest_path().read_text(encoding="utf-8"))
+        if manifest["plugin"] == str(plugin) and manifest["plugin_hashes"] == hashes(plugin):
+            return "overlay exists"
+        reset = "overlay reset, the plugin changed: "
     _copy(plugin, paths.overlay_work())
     _copy(plugin, paths.overlay_live())
     _save_manifest(
@@ -104,7 +112,7 @@ def init(plugin: Path = PLUGIN) -> str:
             "live_hashes": hashes(plugin),
         }
     )
-    return f"overlay ready: {paths.overlay_work()}"
+    return f"{reset}overlay ready: {paths.overlay_work()}"
 
 
 def _patchable(rel: str) -> bool:
@@ -167,19 +175,27 @@ def _repo(plugin: Path) -> Path | None:
     )
 
 
+def _related(tests: Path, stems: set[str]) -> list[str]:
+    """The test files that name a changed module as a whole word."""
+    # shortcut: the full suite takes minutes per gate; run the tests that name a
+    # changed file. Upgrade to the full suite if a patch slips through.
+    if not stems:
+        return []
+    names = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(stems))) + r")\b")
+    return [
+        f.name
+        for f in sorted(tests.glob("test_*.py"))
+        if names.search(f.read_text(encoding="utf-8"))
+    ]
+
+
 def _run_tests(changed: list[str], added: list[str], plugin: Path) -> str | None:
     work = paths.overlay_work()
     new_tests = [k for k in added if _new_test(k)]
     if not new_tests:
         return "no new test: the fixer must add a test that reproduces the defect"
-    # shortcut: the full suite takes minutes per gate; run the tests that name a
-    # changed file. Upgrade to the full suite if a patch slips through.
     stems = {Path(k).stem for k in changed + added if not k.startswith("tests/")}
-    related = [
-        f.relative_to(work).as_posix()
-        for f in sorted((work / "tests").glob("test_*.py"))
-        if any(stem in f.read_text(encoding="utf-8") for stem in stems)
-    ]
+    related = [f"tests/{name}" for name in _related(work / "tests", stems)]
     env = dict(os.environ)
     if repo := _repo(plugin):
         env["SCRIPTORIUM_REPO"] = str(repo)
@@ -190,6 +206,7 @@ def _run_tests(changed: list[str], added: list[str], plugin: Path) -> str | None
             "-m",
             "pytest",
             "-q",
+            "-x",  # the first failure decides
             "-p",
             "no:cacheprovider",
             "-o",
@@ -382,14 +399,45 @@ def _install(doc: str, pages: list[int], new: Path) -> None:
 
 
 def check(doc: str, lesson_pages: list[int], lesson_ids: list[str]) -> dict:
-    manifest = json.loads(_manifest_path().read_text(encoding="utf-8"))
-    plugin = Path(manifest["plugin"])
     result = {
         "accepted": False,
         "reason": "",
         "changed_lesson_pages": [],
         "eval": "not run",
     }
+    try:
+        manifest, changed, added, new, reason = _decide(doc, lesson_pages, result)
+    except Exception as e:  # a crashed gate rejects, so the lessons get a status
+        reason = f"gate crashed: {type(e).__name__}: {e}"
+    if reason is not None:
+        if paths.overlay_live().is_dir():
+            _copy(paths.overlay_live(), paths.overlay_work())
+        _status(doc, lesson_ids, "patch-rejected")
+        return {**result, "reason": reason}
+    paths.patches_dir().mkdir(parents=True, exist_ok=True)
+    number = len(list(paths.patches_dir().glob("*.diff"))) + 1
+    (paths.patches_dir() / f"{number}.diff").write_text(
+        _diff(changed, added), encoding="utf-8", newline=""
+    )
+    _copy(paths.overlay_work(), paths.overlay_live())
+    (paths.overlay_live() / "ACCEPTED").write_text(
+        f"{number}\n", encoding="utf-8", newline=""
+    )
+    _save_manifest({**manifest, "live_hashes": hashes(paths.overlay_live())})
+    _install(doc, result["changed_lesson_pages"], new)
+    _status(doc, lesson_ids, "patched")
+    result = {**result, "accepted": True, "reason": f"patch {number} accepted"}
+    # The report shows whether the eval ran for this patch.
+    (paths.patches_dir() / f"{number}.json").write_text(
+        json.dumps({"doc": doc, "lessons": lesson_ids, **result}), encoding="utf-8", newline=""
+    )
+    return result
+
+
+def _decide(doc: str, lesson_pages: list[int], result: dict):
+    """Gate steps 0 to 4: (manifest, changed, added, new shards, reason or None)."""
+    manifest = json.loads(_manifest_path().read_text(encoding="utf-8"))
+    plugin = Path(manifest["plugin"])
     changed, added, reason = _edits(manifest)
     if reason is None and not changed and not added:
         reason = "no change"
@@ -409,23 +457,7 @@ def check(doc: str, lesson_pages: list[int], lesson_ids: list[str]) -> dict:
         result["changed_lesson_pages"] = moved
         if not moved:
             reason = "the patch changed no lesson page"
-    if reason is not None:
-        _copy(paths.overlay_live(), paths.overlay_work())
-        _status(doc, lesson_ids, "patch-rejected")
-        return {**result, "reason": reason}
-    paths.patches_dir().mkdir(parents=True, exist_ok=True)
-    number = len(list(paths.patches_dir().glob("*.diff"))) + 1
-    (paths.patches_dir() / f"{number}.diff").write_text(
-        _diff(changed, added), encoding="utf-8", newline=""
-    )
-    _copy(paths.overlay_work(), paths.overlay_live())
-    (paths.overlay_live() / "ACCEPTED").write_text(
-        f"{number}\n", encoding="utf-8", newline=""
-    )
-    _save_manifest({**manifest, "live_hashes": hashes(paths.overlay_live())})
-    _install(doc, result["changed_lesson_pages"], new)
-    _status(doc, lesson_ids, "patched")
-    return {**result, "accepted": True, "reason": f"patch {number} accepted"}
+    return manifest, changed, added, new, reason
 
 
 def main() -> None:
@@ -441,22 +473,26 @@ def main() -> None:
         default=PLUGIN,
         help="the plugin root to copy (default: this script's)",
     )
+    sub.add_parser("root", help="print the run's scripts root: the plugin, or runs/overlay/live once a patch is accepted")
     p = sub.add_parser("check", help="gate the fixer's edits in runs/overlay/work")
     p.add_argument("--doc", required=True)
     p.add_argument("--pages", required=True, help="the lessons' pages, comma-separated")
     p.add_argument(
         "--lessons",
         required=True,
-        help="the lesson ids the fixer worked on, comma-separated",
+        nargs="+",
+        help="the lesson ids the fixer worked on (a doc name, so an id, may hold a comma)",
     )
     args = parser.parse_args()
     if args.cmd == "init":
         print(init(args.plugin))
+    elif args.cmd == "root":
+        print(paths.scripts_root(PLUGIN).resolve())
     else:
         pages = [int(p) for p in args.pages.split(",") if p.strip()]
         print(
             json.dumps(
-                check(args.doc, pages, [x for x in args.lessons.split(",") if x])
+                check(args.doc, pages, args.lessons)
             )
         )
 

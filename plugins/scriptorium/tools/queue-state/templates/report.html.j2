@@ -162,7 +162,7 @@ a { color: var(--accent); }
 <p class="muted">Patched in this run's copy of the scripts, for a person to review and port with a synthetic test.</p>
 <ul>
 {%- for p in patches %}
-  <li><a href="{{ p }}">{{ p }}</a></li>
+  <li><a href="{{ p.href }}">{{ p.href }}</a>{% if p.eval and p.eval != "ran" %} (extraction eval {{ p.eval }}){% endif %}</li>
 {%- endfor %}
 </ul>
 {%- endif %}

@@ -147,6 +147,7 @@ runs/lessons/<batch id>.json                        one agent's lesson shard (le
 runs/lessons/lessons.md                             lessons.py merge's output, read by every agent of the run
 runs/overlay/{work,live}/                           the run's copy of the plugin's scripts (overlay.py)
 runs/overlay/patches/<n>.diff                       each accepted script patch, for a person to port
+runs/overlay/patches/<n>.json                       overlay.py check's result for that patch (eval ran or skipped)
 ```
 
 ### Key schemas

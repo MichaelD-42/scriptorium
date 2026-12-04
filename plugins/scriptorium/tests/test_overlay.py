@@ -301,3 +301,65 @@ def test_install_copies_the_new_assets_of_a_changed_image_shard(tmp_project):
     overlay._install(doc, [1], new)
     assert (paths.output_dir(doc) / "assets" / "page1_vector1.png").read_bytes() == b"png"
     assert json.loads(paths.shard_path(doc, 1, "image").read_text())["elements"][0]["asset"] == "assets/page1_vector1.png"
+
+
+def test_root_command_prints_the_scripts_root(tmp_project):
+    """The orchestrator asks the script, so the root survives a compacted context."""
+    root = lambda: run_script("queue-state/scripts/overlay.py", "root", cwd=tmp_project).stdout.strip()
+    assert root() == str(PLUGIN_ROOT.resolve())
+    paths.overlay_live().mkdir(parents=True)
+    (paths.overlay_live() / "ACCEPTED").write_text("1\n")
+    assert root() == str(paths.overlay_live().resolve())
+
+
+def test_init_resets_the_overlay_after_a_plugin_upgrade(project, plugin, tmp_path):
+    (paths.overlay_live() / "ACCEPTED").write_text("1\n")
+    upgraded = tmp_path / "plugin-2"
+    shutil.copytree(plugin, upgraded)
+    (upgraded / "lib" / "risk.py").write_text("# 2\n", encoding="utf-8")
+    assert "reset" in overlay.init(upgraded)
+    assert not (paths.overlay_live() / "ACCEPTED").exists()
+    manifest = json.loads((paths.overlay_dir() / "manifest.json").read_text())
+    assert manifest["plugin"] == str(upgraded)
+    assert manifest["plugin_hashes"]["lib/risk.py"] == overlay.hashes(upgraded)["lib/risk.py"]
+    assert overlay.init(upgraded) == "overlay exists"
+
+
+def test_related_tests_match_whole_names_only(tmp_path):
+    (tmp_path / "test_a.py").write_text("x = 'stock'\n", encoding="utf-8")
+    (tmp_path / "test_b.py").write_text("import toc\n", encoding="utf-8")
+    (tmp_path / "test_c.py").write_text("load_script('x/toc_entries.py')\n", encoding="utf-8")
+    assert overlay._related(tmp_path, {"toc"}) == ["test_b.py"]
+
+
+def test_crash_in_the_gate_rejects_with_a_status(project, monkeypatch):
+    def boom(*a):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(overlay, "_run_tests", boom)
+    _edit(*PAGE2_PATCH)
+    _new_test()
+    out = _check(project[0])
+    assert out["accepted"] is False and "gate crashed: ValueError: boom" in out["reason"]
+    status = json.loads((paths.lessons_dir() / f"fixer-{project[0]}.json").read_text())["updates"]
+    assert status[0]["status"] == "patch-rejected"
+    assert not (paths.overlay_work() / "tests" / "test_lesson_x.py").exists()
+
+
+def test_accepted_patch_records_its_eval(project):
+    _edit(*PAGE2_PATCH)
+    _new_test()
+    assert _check(project[0])["accepted"] is True
+    record = json.loads((paths.patches_dir() / "1.json").read_text())
+    assert record["eval"] == "skipped: installed plugin"
+
+
+def test_lesson_ids_may_hold_a_comma(project, tmp_project):
+    """A batch id carries the doc name, and a doc name may hold a comma."""
+    result = run_script(
+        "queue-state/scripts/overlay.py", "check", "--doc", project[0], "--pages", "2",
+        "--lessons", "a,b-a0-g1.1", "c-a0-g2.1", cwd=tmp_project,
+    )
+    assert result.returncode == 0, result.stderr
+    updates = json.loads((paths.lessons_dir() / f"fixer-{project[0]}.json").read_text())["updates"]
+    assert [u["lesson_id"] for u in updates] == ["a,b-a0-g1.1", "c-a0-g2.1"]

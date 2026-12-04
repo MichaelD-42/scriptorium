@@ -321,6 +321,29 @@ class TestCli:
         assert (docs["done"]["status"], docs["done"]["format"]) == ("passed", "md")
         assert (docs["open"]["status"], docs["open"]["format"]) == ("pending", "reqif")
 
+    def _leftovers(self):
+        (paths.lessons_dir()).mkdir(parents=True)
+        (paths.lessons_dir() / "g1.json").write_text("{}")
+        paths.overlay_live().mkdir(parents=True)
+        (paths.overlay_live() / "ACCEPTED").write_text("1\n")
+        paths.patches_dir().mkdir(parents=True)
+        (paths.patches_dir() / "1.diff").write_text("")
+
+    def test_init_with_no_open_document_starts_a_new_run(self, tmp_project):
+        """Lessons and the overlay are run-scoped; the patches stay for a person."""
+        self._leftovers()
+        result = run_script("queue-state/scripts/state.py", "init", cwd=tmp_project)
+        assert result.returncode == 0, result.stderr
+        assert not paths.lessons_dir().exists() and not paths.overlay_live().exists()
+        assert (paths.patches_dir() / "1.diff").exists()
+
+    def test_init_keeps_lessons_and_overlay_while_a_document_is_open(self, tmp_project):
+        shutil.copyfile(EXAMPLES_ROOT / "sample.png", tmp_project / "input" / "a.png")
+        run_script("queue-state/scripts/state.py", "init", cwd=tmp_project)
+        self._leftovers()
+        run_script("queue-state/scripts/state.py", "init", cwd=tmp_project)
+        assert (paths.lessons_dir() / "g1.json").exists() and (paths.overlay_live() / "ACCEPTED").exists()
+
     def test_init_next_reject(self, tmp_project):
         shutil.copyfile(EXAMPLES_ROOT / "sample.pdf", tmp_project / "input" / "b.pdf")
         shutil.copyfile(EXAMPLES_ROOT / "sample.png", tmp_project / "input" / "a.png")

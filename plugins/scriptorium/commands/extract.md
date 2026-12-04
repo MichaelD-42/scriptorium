@@ -52,7 +52,8 @@ an agent and how to batch them. Run every script below as
 The **scripts root** is `${CLAUDE_PLUGIN_ROOT}` until `overlay.py check`
 accepts a patch in this run (step 2c); from then on it is
 `runs/overlay/live`, for every script call of the run, every document
-included. Two tools are the exception and always run from
+included. `overlay.py root` prints it: run it at the start of every
+document and after every `overlay.py check`, and use what it prints. Two tools are the exception and always run from
 `${CLAUDE_PLUGIN_ROOT}`: `queue-state` (the queue, the lessons and the
 overlay gate itself), `assemble-output` (merge and assemble: the gate
 compares shards, so it cannot measure a change after them) and
@@ -85,7 +86,9 @@ Linux/macOS it also writes `runs/env.json`, `{"tesseract": <path or null>,
 
 `state.py init --format <output format>` creates `input/` and
 `runs/state.json` if needed and adds every new supported file in `input/` as
-`pending`. **Exit 1** (`error: cannot create input/`): report the error line
+`pending`. When no document was open before it, a new run starts:
+it deletes the last run's lessons and overlay copies (`runs/lessons/`,
+`runs/overlay/` except `patches/`). **Exit 1** (`error: cannot create input/`): report the error line
 to the user and stop. Pass any
 `warning:` lines it prints on to the user (e.g. a finished document is not
 re-queued for a new `--format`). If `--doc` was
@@ -199,7 +202,8 @@ PDF on attempt 0, after 2a has run on every page:
    spawn one `fixer` agent with the doc name, its `lessons` (ids), their
    `pages`, the overlay folder `runs/overlay/work` and the lessons file.
    Wait for it, then `overlay.py check --doc <name> --pages <its pages>
-   --lessons <its ids, comma-separated>`. Its one JSON line decides, not
+   --lessons <id> [<id> ...]`, each id quoted (a document name, so an id,
+   may hold a comma or a space). Its one JSON line decides, not
    the fixer's summary. `"accepted": true`: the scripts root is now
    `runs/overlay/live`; run `plan.py --doc <name> --stage scripts --wave 2`
    and its commands (2a) from that root. `"accepted": false`: tell the user
