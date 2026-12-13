@@ -341,3 +341,37 @@ class TestFurniturePlaceholders:
         prs, slide = self._slide_with_footer_placeholders()
         slide.shapes.title.text = "Footer line"  # a footer repeating the deck title
         assert pptx_triage.footer_furniture(prs)["line_patterns"] == []
+
+
+def test_a_linked_picture_is_cropped_from_the_slide_pdf(tmp_path):
+    """A picture linked to an outside file has no embedded image:
+    python-pptx raises ValueError on `shape.image`."""
+    slide = _blank_slide()
+    pic = slide.shapes.add_picture(_png(40, 40), Inches(1), Inches(1), Inches(2), Inches(1))
+    blip = pic._element.blipFill.find(qn("a:blip"))
+    blip.set(qn("r:link"), blip.get(qn("r:embed")))
+    del blip.attrib[qn("r:embed")]
+    _, images = extract_pptx.extract_slide(slide, 1, tmp_path, _slide_pdf(tmp_path, slide))
+    assert images[0]["asset"] == f"assets/page1_shape{pic.shape_id}.png"
+
+
+class TestBodyPlaceholderTitle:
+    """A template with no title placeholder keeps the slide title in a body
+    placeholder at the top of the slide."""
+
+    @staticmethod
+    def _slide(text):
+        slide = Presentation().slides.add_slide(Presentation().slide_layouts[4])  # Comparison: two bodies near the top
+        title = slide.shapes.title
+        title._element.getparent().remove(title._element)
+        body = next(ph for ph in slide.placeholders if ph.placeholder_format.type == PP_PLACEHOLDER.BODY)
+        body.text_frame.text = text
+        return slide
+
+    def test_a_one_line_body_at_the_top_is_the_heading(self, tmp_path):
+        body, _ = extract_pptx.extract_slide(self._slide("9 - Scope"), 1, tmp_path)
+        assert [e for e in body if e["type"] == "heading"][0]["text"] == "9 - Scope"
+
+    def test_a_multi_line_body_is_no_heading(self, tmp_path):
+        body, _ = extract_pptx.extract_slide(self._slide("first\nsecond"), 1, tmp_path)
+        assert all(e["type"] != "heading" for e in body)

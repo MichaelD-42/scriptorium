@@ -242,7 +242,9 @@ deepest open folder. The index nests the same way, two spaces per level.
   page as that heading). Omitted if empty.
 - `output/<doc>/NN-<slug>/` — one folder per level-1 heading. `NN` is that
   heading's own leading number, zero-padded to 2 digits (a 1-based
-  sequential index if the heading has no parseable leading number); `<slug>`
+  sequential index if the heading has no parseable leading number; for a
+  pptx deck, the slide number, and a number in the slide title stays part
+  of the title); `<slug>`
   is a URL-safe slug of its title (the OKF format's existing `slugify()`
   helper). A name already taken in the same folder (two parts that both
   number "1 General") gets `-2`, `-3`, ... so neither overwrites the other.

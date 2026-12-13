@@ -22,7 +22,7 @@ import openpyxl
 from openpyxl.utils.cell import range_boundaries
 from PIL import Image
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.oxml.ns import qn
 
 STRIKE_VALUES = {"sngStrike", "dblStrike"}
@@ -149,6 +149,21 @@ def visible_shapes(shapes, figure=None, top_level: bool = True):
             yield from visible_shapes(shape.shapes, figure, False)
 
 
+def body_title_shape(slide):
+    """The title of a slide whose template has no title placeholder and
+    keeps the title in a body placeholder: the topmost one-line body
+    placeholder of at most 120 characters in the top quarter of the slide,
+    or None."""
+    quarter = pptx_shapes.slide_size(slide)[1] / 4
+    candidates = [
+        sh for sh in slide.placeholders
+        if sh.placeholder_format.type == PP_PLACEHOLDER.BODY and sh.has_text_frame
+        and sh.top is not None and sh.top < quarter
+        and 0 < len(text := sh.text_frame.text.strip()) <= 120 and "\n" not in text and "\v" not in text
+    ]
+    return min(candidates, key=lambda sh: sh.top, default=None)
+
+
 def extract_slide(slide, page_number: int, assets_dir: Path, slide_pdf=None) -> tuple[list[dict], list[dict]]:
     """Returns (body_elements, image_elements) for one slide, each in
     reading order. Each element carries its position on the slide in points
@@ -159,7 +174,7 @@ def extract_slide(slide, page_number: int, assets_dir: Path, slide_pdf=None) -> 
     `slide_pdf`: a no-argument callable returning the deck's slide PDF (or
     None), called only when a figure must be cropped from the rendered
     slide. Without it such a figure gets no element, and a warning."""
-    title_shape = slide.shapes.title
+    title_shape = slide.shapes.title or body_title_shape(slide)
     title_shape_id = title_shape.shape_id if title_shape is not None else None
     body_elements = []
     image_elements = []
@@ -208,7 +223,11 @@ def extract_slide(slide, page_number: int, assets_dir: Path, slide_pdf=None) -> 
             crop = (shape.crop_left, shape.crop_top, shape.crop_right, shape.crop_bottom)
             if crop[0] + crop[2] >= 1 or crop[1] + crop[3] >= 1:
                 continue  # cropped away entirely: nothing shows
-            image = shape.image
+            try:
+                image = shape.image
+            except ValueError:  # a linked picture has no embedded image: crop it from the slide
+                add_slide_crop(shape, bbox)
+                continue
             out_name = f"page{page_number}_bitmap{bitmap_idx + 1}.{image.ext}"
             if image.ext not in VECTOR_IMAGE_EXTS and save_cropped(image.blob, crop, assets_dir / out_name):
                 bitmap_idx += 1

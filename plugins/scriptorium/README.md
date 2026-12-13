@@ -19,6 +19,15 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.2
+
+- **Fix**: a linked picture in a pptx slide no longer stops the slide's
+  extraction; it is cropped from the slide PDF.
+- **Fix**: a deck whose template keeps the slide title in a body
+  placeholder gets one heading per slide.
+- **Fix**: md-tree numbers a pptx slide's folder by its slide number, not
+  by a number at the start of its title.
+
 ## 0.9.1
 
 - **Fix**: the fixer trigger counts one tag's pages across grader

@@ -24,6 +24,10 @@ produced for a slide. It only ever writes **its own** shard files.
 - The **title placeholder** becomes a `heading` (level 1). There's no
   font-size ratio classification like `extract-text` uses (pptx headings
   are structural — a title placeholder — not inferred from size).
+  A slide with no title placeholder (some templates keep the title in a
+  body placeholder) takes its title from the topmost body placeholder in
+  the top quarter of the slide that holds one line of at most 120
+  characters.
 - **Footer, slide-number and date placeholders** are page furniture and
   are skipped (a date field's cached text is the last-save date anyway).
 - Every other text-bearing shape's paragraphs become `paragraph` elements,
@@ -39,7 +43,8 @@ produced for a slide. It only ever writes **its own** shard files.
   crop (`a:srcRect`) is applied, so the asset is the part the slide shows
   (a negative value is an outset and is clamped, not padded); a picture
   cropped away entirely is skipped. An EMF/WMF picture, or one PIL cannot
-  read, is cropped from the slide PDF instead (below).
+  read, or a linked picture with no embedded image, is cropped from the
+  slide PDF instead (below).
 - **Slide-PDF crops**: some figures are taken from the rendered slide, not
   from the file: `page{N}_shape{id}.png`, `kind: "vector"`, cut at the
   shape's bbox from `work/<doc>/<doc>.pdf` (`render.py`'s LibreOffice

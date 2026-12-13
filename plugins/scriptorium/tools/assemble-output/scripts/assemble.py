@@ -428,7 +428,7 @@ def _zero_pad_component(number: str | None, fallback_index: int) -> str:
     return f"{fallback_index:02d}"
 
 
-def build_md_tree_sections(pages: list[dict], split_depth: int) -> tuple[dict, list[dict]]:
+def build_md_tree_sections(pages: list[dict], split_depth: int, by_page: bool = False) -> tuple[dict, list[dict]]:
     """Walk every page's elements in document order and build md-tree's
     section tree:
 
@@ -445,14 +445,22 @@ def build_md_tree_sections(pages: list[dict], split_depth: int) -> tuple[dict, l
     The heading element that OPENS a node is never itself body content --
     it becomes that node's frontmatter `title`/`section` (same convention
     `split_sections_by_h1`/OKF uses); `heading_text` keeps it for the
-    anchor `write_md_tree` writes at the top of a file."""
+    anchor `write_md_tree` writes at the top of a file.
+
+    `by_page` (pptx): a heading's leading number stays in its title, since a
+    slide title's number ("9 - Scope" on slide 33) is not its position."""
     front_matter = {"elements": [], "source_pages": []}
     roots: list[dict] = []
     stack: list[dict] = []  # open folder nodes, shallowest first
     active_file = None
 
     def new_node(text, level: int, source_pages: list[int]) -> dict:
-        number, title = split_section_number(text) if text is not None else (None, None)
+        if text is None:
+            number, title = None, None
+        elif by_page:
+            number, title = None, text.strip()
+        else:
+            number, title = split_section_number(text)
         return {"number": number, "title": title, "heading_text": text, "level": level,
                 "elements": [], "source_pages": source_pages, "children": []}
 
@@ -551,7 +559,8 @@ def write_md_tree(doc_data: dict, doc: str, split_depth: int) -> list[Path]:
     contract; `--split-depth 2` is the original layout, unchanged."""
     clear_bundle(doc)
     pages = sorted_pages(doc_data)
-    front_matter, roots = build_md_tree_sections(pages, split_depth)
+    by_page = paths.detect_input_format(doc) == "pptx"  # a slide's NN is its slide number
+    front_matter, roots = build_md_tree_sections(pages, split_depth, by_page)
 
     out_dir = paths.output_dir(doc)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -604,7 +613,7 @@ def write_md_tree(doc_data: dict, doc: str, split_depth: int) -> list[Path]:
 
     def write_nodes(nodes: list[dict], parent_dir: Path, rel: str, prefix: str, depth: int) -> None:
         for idx, node in enumerate(nodes, start=1):
-            component = _zero_pad_component(node["number"], idx)
+            component = _zero_pad_component(node["number"], node["source_pages"][0] if by_page and node["source_pages"] else idx)
             code = f"{prefix}.{component}" if prefix else component
             slug = slugify(node["title"] or "section")
             label = f"{node['number']} {node['title']}".strip() if node["number"] else (node["title"] or component)

@@ -709,3 +709,17 @@ def test_a_reassembly_drops_the_previous_bundle(tmp_project, fmt):
     on_disk = {p for p in out.rglob("*.md")}
     assert on_disk == set(written) | {out / f"{doc}.md"}
     assert not any("intrduction" in p.name for p in on_disk)
+
+
+def test_a_pptx_folder_is_numbered_by_its_slide_not_its_title(tmp_project):
+    """A title's leading number is not the slide's position: "9 - Scope" on
+    slide 33 must not share 09- with slide 9."""
+    (tmp_project / "input" / "d.pptx").write_bytes(b"")
+    doc_data = {"doc": "d", "pages": {
+        9: {"page_number": 9, "elements": [_heading(1, "Nine"), _para("a")]},
+        33: {"page_number": 33, "elements": [_heading(1, "9 - Scope"), _para("b")]},
+    }}
+    written = assemble.write_md_tree(doc_data, "d", split_depth=2)
+    names = {p.relative_to(Path("output/d")).as_posix() for p in written}
+    assert "09-nine/09.00-nine.md" in names
+    assert "33-9-scope/33.00-9-scope.md" in names
