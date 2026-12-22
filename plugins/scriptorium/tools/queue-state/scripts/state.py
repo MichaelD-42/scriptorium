@@ -139,23 +139,30 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
 
 
 def auto_accept(report: dict) -> dict | None:
-    """A needs-human document scriptorium accepts as is: the score at or
-    above the threshold, and every page with issues marked `image_only` by
-    its grader (no body text or table cell lost, added or changed) and
-    without `missing_image`. Returns the decision record, or None: then a
-    person decides. Gates are checked by the caller."""
+    """A needs-human document scriptorium accepts as is, since no retry is
+    left that could change it: the score at or above the threshold, and
+    every page with issues either marked `image_only` by its grader or
+    tagged only with grades.NO_LOSS_ISSUES (duplicates, misplacement, a
+    page-break split, a caption), never `missing_image`. Returns the
+    decision record, or None: then a person decides. Gates are checked by
+    the caller."""
     verdict = report["rubric_verdict"]
     score, threshold = verdict.get("score"), verdict.get("threshold")
     flawed = [p for p in verdict["per_page"] if p.get("issues")]
     if score is None or threshold is None or score < threshold or not flawed:
         return None
-    if not all(p.get("image_only") and "missing_image" not in p["issues"] for p in flawed):
+    def no_loss(page: dict) -> bool:
+        issues = set(page["issues"])
+        return "missing_image" not in issues and (page.get("image_only") or issues <= grades.NO_LOSS_ISSUES)
+
+    if not all(no_loss(p) for p in flawed):
         return None
     return {
         "by": "scriptorium",
         "decision": "accept as is",
-        "reason": "only image defects left (placement, a decorative image, a caption or description); "
-                  "no text or table data affected, and the score meets the threshold",
+        "reason": "no retry left can change the result, and the defects left lose no content "
+                  "(text shown twice, an element in the wrong place, a page-break split, an image's "
+                  "caption or description); the score meets the threshold",
         "pages": [p["page_number"] for p in flawed],
     }
 

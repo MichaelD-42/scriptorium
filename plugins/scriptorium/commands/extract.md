@@ -106,7 +106,7 @@ the summary (passed / needs-human counts, each needs-human reason,
 documents with warnings) with the report's path, and **stop**.
 
 A document `decide` accepted by itself (`passed` with an `accepted`
-record: only image defects left) is reported with its `accepted.reason`
+record: no retry left, and only defects that lose no content) is reported with its `accepted.reason`
 and `defects`; nobody is asked about it.
 
 **Needs-human, attended.** When documents ended `needs-human` and the

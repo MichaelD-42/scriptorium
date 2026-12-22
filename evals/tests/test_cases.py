@@ -70,7 +70,7 @@ def _route(tag):
     if tag is None or tag not in grades.BLOCKING_ISSUES:
         return "passed"  # bad_caption/bad_mermaid count through the average only
     if tag in grades.JOIN_ISSUES:
-        return "needs-human"
+        return "accepted"  # no tier changes a join, and it loses no content: decide accepts it
     if tag in grades.CONTENT_ISSUES:
         return "vision"
     return "recheck_images"
@@ -111,6 +111,9 @@ def test_each_tag_routes_as_the_rubric_says(eval_root):
         route = _route(tag)
         if route in ("passed", "needs-human"):
             assert out["status"] == route, (doc, out)
+        elif route == "accepted":
+            assert out["status"] == "passed", (doc, out)
+            assert out["accepted"]["by"] == "scriptorium" and out["accepted"]["pages"] == [int(page)], (doc, out)
         else:
             assert out["status"] == "retrying", (doc, out)
             escalated = out["escalated_pages"][page]

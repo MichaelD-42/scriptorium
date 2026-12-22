@@ -124,8 +124,11 @@ the assembled output's format/location.
    deterministic script (`merge_grades.py`) after all of you finish.
    Add `--image-only` when every issue on the page touches an image
    alone: where it sits, an image that should not be there (a decorative
-   icon), or its caption, description or mermaid, and no body text or
-   table cell is lost, added, duplicated or changed. Never with
+   icon), or its caption, description, figure text or mermaid, and no body
+   text or table cell is lost, added or changed. Text shown twice because
+   a copy sits in an image's figure text, blockquote or caption (a body
+   line inside a stamp's figure text, a table's cells under its image, an
+   ID line as a caption) is such an issue: the body is complete. Never with
    `missing_image`. scriptorium accepts a document as is when only such
    pages are left, so leave it off whenever you are unsure.
 

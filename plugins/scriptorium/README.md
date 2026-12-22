@@ -19,6 +19,18 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.6
+
+- Auto-accept covers more: once no retry is left that could change a
+  document, it is accepted and recorded when every flawed page is
+  image-only or has only defects that lose no content (text shown twice,
+  an element in the wrong place, a page-break split, a caption), the
+  gates pass and the score meets the threshold. Dropped or invented
+  text, table defects, heading levels and missing figures still go to a
+  person.
+- The grader marks a copy of body text in an image's figure text,
+  blockquote or caption as image-only.
+
 ## 0.9.5
 
 - A document left with only image defects is accepted by scriptorium:

@@ -86,13 +86,17 @@ own is counted at `vision`.
    with all reasons. Else `attempt >= max_attempts` → `needs-human`. Else no
    page to retry (a low score without tags) → `needs-human`, since a retry
    would re-run nothing.
-5. Auto-accept: a `needs-human` outcome becomes `passed` when every gate
-   passed, the score meets the threshold, and every page with issues is
-   marked `image_only` by its grader and has no `missing_image`. The entry
+5. Auto-accept: a `needs-human` outcome (no retry left that could change
+   it) becomes `passed` when every gate passed, the score meets the
+   threshold, and every page with issues is marked `image_only` by its
+   grader or tagged only with `lib/grades.py`'s `NO_LOSS_ISSUES`
+   (`duplicated_text`, `wrong_reading_order`, `split_paragraph`,
+   `bad_caption`, `bad_mermaid`), never `missing_image`. The entry
    records `accepted`: `by: "scriptorium"`, `decision`, `reason`, `pages`
    and the `defects` text that would have gone to a person. `summary`
-   lists these under `accepted`. A text, table or missing-figure defect
-   always goes to a person.
+   lists these under `accepted`. Dropped or invented text, a table
+   defect, a wrong heading level and a missing figure always go to a
+   person.
 
 ## `lessons.py` — what this run has learned
 

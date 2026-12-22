@@ -119,9 +119,12 @@ outside the taxonomy above is refused.
 `--reason` is what the next extractor is told verbatim on a retry: name
 the exact text, table or figure that is wrong.
 `--image-only` says every issue on the page touches an image alone (its
-place, a decorative image, its caption or description) and no body text
-or table cell is lost, added or changed; never with `missing_image`.
-`state.py decide` accepts a document left with only such pages.
+place, a decorative image, its caption, description or figure text, a
+copy of body text in any of these) and no body text or table cell is
+lost, added or changed; never with `missing_image`. Once no retry is
+left, `state.py decide` accepts a document whose flawed pages are all
+image-only or tagged only with duplicates, misplacement, a page-break
+split or a caption, when gates pass and the score meets the threshold.
 
 The page scores, the document score, pass/fail against the 0.85 threshold
 and the blocking-tag rule, and the combined `overall_passed` (gates AND rubric) are computed

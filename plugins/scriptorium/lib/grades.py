@@ -23,6 +23,11 @@ IMAGE_ISSUES = frozenset({"missing_image", "bad_caption", "bad_mermaid"})
 # (lib/elements.py), so no tier changes it -- a human fixes the rule.
 JOIN_ISSUES = frozenset({"split_paragraph"})
 ISSUES = CONTENT_ISSUES | IMAGE_ISSUES | JOIN_ISSUES
+# Defects that lose or change no content: text shown twice, an element in
+# the wrong place, a paragraph cut at a page break, a figure's caption or
+# mermaid. state.py's decide accepts a document left with only these once
+# no retry can change it.
+NO_LOSS_ISSUES = frozenset({"duplicated_text", "wrong_reading_order", "split_paragraph", "bad_caption", "bad_mermaid"})
 # Fail the document whatever the average: a missing figure is lost content.
 BLOCKING_ISSUES = CONTENT_ISSUES | JOIN_ISSUES | {"missing_image"}
 

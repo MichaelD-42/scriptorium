@@ -490,3 +490,15 @@ class TestAutoAccept:
 
     def test_a_retry_comes_before_accepting(self):
         assert _decide(self._scored([self._image_only(19)]), {19: "text"})["status"] == "retrying"
+
+    def test_duplicates_and_misplacement_at_the_last_tier_are_accepted(self):
+        pages = [_page(5, ["duplicated_text", "wrong_reading_order"]), _page(9, ["split_paragraph"])]
+        out = _decide(self._scored(pages), {5: "vision", 9: "vision"})
+        assert out["status"] == "passed" and out["accepted"]["pages"] == [5, 9]
+
+    def test_dropped_text_still_asks(self):
+        assert _decide(self._scored([_page(5, ["dropped_text"])]), {5: "vision"})["status"] == "needs-human"
+
+    def test_no_loss_defects_under_the_threshold_still_ask(self):
+        report = self._scored([_page(5, ["duplicated_text"])], score=0.77)
+        assert _decide(report, {5: "vision"})["status"] == "needs-human"
