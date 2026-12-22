@@ -51,6 +51,10 @@ their warnings if you need more than step 2 below. The plugin root is
 `${CLAUDE_PLUGIN_ROOT}`. `rubric.md` and the README write it as a variable
 that Bash doesn't have; put this path in its place.
 
+**Where things are.** Page PNGs: `work/<doc>/pages/page{N}.png`. Image
+assets: `output/<doc>/assets/` (the output's `assets/...` links resolve
+against `output/<doc>/`). Shards: `work/<doc>/shards/`.
+
 ## Your job
 
 You will be told a document name, a list of page numbers (your batch), and
@@ -58,8 +62,10 @@ the assembled output's format/location.
 
 1. Make sure your batch's pages are rendered (`render-pages`) if the PNGs
    don't already exist in `work/<doc>/pages/`.
-2. Read `work/<doc>/gates-report.json`'s top-level `warnings` list (it
-   exists once gates.py has run — this is not the deterministic gates
+2. Read `work/<doc>/gates-report.json`'s top-level `warnings` list
+   (under `work/`, never `output/`). In wave 1 of a PDF it does not exist
+   yet (gates run on the whole document): skip this step then, without
+   looking for it elsewhere. It exists once gates.py has run — this is not the deterministic gates
    themselves, which already ran and are not your job; it's the
    `large_region_excluded`, `figure_without_image` and
    `orphan_figure_caption` warnings gates.py

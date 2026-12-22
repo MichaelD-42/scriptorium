@@ -222,3 +222,30 @@ class TestGateReportsUnparsed:
             self._doc_data(), [], unparsed=["Foreword .......... 3"]
         )
         assert result["passed"] is False
+
+
+HEADER = ["Component specification", "Version 1.0", "Page 2 of 9"]
+
+
+class TestSparseTocPages:
+    """A TOC page whose entries lost their page numbers, and a last TOC page
+    with one entry under the running header (see toc.TOC_TITLE_RE)."""
+
+    def test_a_titled_page_with_broken_entries_is_a_toc_page(self, tmp_path):
+        broken = HEADER + ["Contents", "1 Scope .................... Error! Bookmark not defined."]
+        pdf = _build_pdf(tmp_path / "t.pdf", [["Cover"], broken, BODY_PAGE])
+        assert toc.find_printed_toc_pages(fitz.open(pdf)) == [2]
+
+    def test_a_title_without_a_leader_is_no_toc_page(self, tmp_path):
+        pdf = _build_pdf(tmp_path / "t.pdf", [["Cover"], HEADER + ["Contents", "1 Scope"], BODY_PAGE])
+        assert toc.find_printed_toc_pages(fitz.open(pdf)) == []
+
+    def test_one_entry_under_the_running_header_continues_the_toc(self, tmp_path):
+        last = [line.replace("2 of", "3 of") for line in HEADER] + ["21", "Last section .......... 40"]
+        pdf = _build_pdf(tmp_path / "t.pdf", [HEADER + FULL_PAGE, last, BODY_PAGE])
+        assert toc.find_printed_toc_pages(fitz.open(pdf)) == [1, 2]
+
+    def test_one_entry_beside_new_prose_does_not_continue_it(self, tmp_path):
+        last = HEADER + ["Last section .......... 40", "Body text that starts here."]
+        pdf = _build_pdf(tmp_path / "t.pdf", [HEADER + FULL_PAGE, last, BODY_PAGE])
+        assert toc.find_printed_toc_pages(fitz.open(pdf)) == [1]

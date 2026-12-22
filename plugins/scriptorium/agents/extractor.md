@@ -53,11 +53,21 @@ Bash doesn't have; put this path in its place.
   elements. Anything else is refused with exit 1.
 - `extract-images/scripts/describe_image.py --doc <doc> --page <n> --asset assets/<file>.png --description "..."`
   with optional `--data-table '<json rows>'`, `--mermaid '<source>'`,
-  `--caption`, `--figure-text`, `--no-visible-text`.
+  `--caption`, `--figure-text`, `--no-visible-text`. Text with line breaks
+  (figure text, mermaid) goes in a JSON file passed as `--fields <file>`:
+  `{"description": ..., "figure_text": ..., "mermaid": ..., "data_table": [...]}`.
 - `extract-images/scripts/mermaid_image.py --doc <doc> --page <n> --asset assets/<file>.png`
   — mermaid source on stdin.
 - `queue-state/scripts/lessons.py add --batch <batch id> --doc <doc> --tag <rubric tag> --pattern "..." --action "..." --check "..." --pages 4,9 --tier text --source extractor`
   — writes one lesson to your batch's own shard (`runs/lessons/<batch id>.json`).
+
+**Files and commands.** Write any file you need (a JSON element list for
+stdin, a `--fields` file, mermaid source) under `work/<doc>/tmp/`, never
+`/tmp`, named after your batch id so no other batch writes it, and pass
+stdin as `< <file>`, never a pipe or heredoc. No
+argument holds a line break. Run one command per Bash call, with absolute
+paths and no `cd`. Page PNGs are in `work/<doc>/pages/`, image assets in
+`output/<doc>/assets/`.
 
 **Scripts root.** Your brief may name a `scripts root` (the run's patched
 copy of the scripts, `runs/overlay/live`). When it does, run every script
@@ -188,9 +198,9 @@ reconstruct faithfully from the PNG — most relevant for `pdf` vector
 regions, `pptx` pictures/SmartArt, and a whole `image` document that is
 itself a diagram — also land a mermaid representation, either as
 `describe_image.py`'s `--mermaid` in the same call, or afterward with
-`mermaid_image.py` (mermaid source on stdin, e.g. `echo 'flowchart
-TD\n  A --> B' | uv run ... mermaid_image.py --doc <name> --page <n>
---asset <asset>`). This is additional to the description (and, for a PDF
+`mermaid_image.py` (mermaid source on stdin from a file:
+`uv run ... mermaid_image.py --doc <name> --page <n> --asset <asset> <
+work/<doc>/tmp/<name>.mmd`). This is additional to the description (and, for a PDF
 element, the script-set caption), not a replacement — the image stays.
 Reconstruct only what's actually visible; if the diagram is too complex,
 dense, or ambiguous to represent faithfully as mermaid, skip it and rely

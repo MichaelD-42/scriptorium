@@ -38,6 +38,7 @@ MEASURES = {
     "heading_in_block": "the heading lines in the block are split off as their own heading: extract-text",
     "side_margin_text": "removed as page furniture: extract-text, merge",
     "garbled_text_layer": "extracted by OCR instead of the text layer: triage tier",
+    "text_highlight": "coloured backgrounds behind body text stay body text, not a figure crop: extract-images",
     "text_language": "OCR language for scanned pages and bitmap labels: ensure_language.py --extra",
 }
 
@@ -67,6 +68,14 @@ def _has_side_margin_text(page) -> bool:
         if block["type"] == 0
         for line in block["lines"]
     )
+
+
+def _has_text_highlight(page) -> bool:
+    drawings = page.get_drawings()
+    if not drawings:
+        return False
+    lines = figures_lib._page_lines(page)
+    return any(figures_lib.is_text_highlight(rect, drawings, lines) for rect in page.cluster_drawings(drawings=drawings))
 
 
 def analyze(
@@ -107,6 +116,8 @@ def analyze(
             found["heading_in_block"].append(n)
         if _has_side_margin_text(page):
             found["side_margin_text"].append(n)
+        if _has_text_highlight(page):
+            found["text_highlight"].append(n)
     furniture_xrefs = set(furniture.get("image_xrefs", []))
     bitmap_pages = [
         n for n in range(1, document.page_count + 1)

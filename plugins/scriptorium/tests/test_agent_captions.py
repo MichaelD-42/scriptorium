@@ -70,3 +70,35 @@ def test_describe_image_marks_a_caption_as_agent_written(tmp_project):
     assert result.returncode == 0, result.stderr
     el = json.loads(shard.read_text())["elements"][0]
     assert el["caption"] == "c" and el["caption_source"] == "agent"
+
+
+def test_describe_image_reads_multi_line_fields_from_a_file(tmp_project):
+    """--fields carries text with line breaks, so no argument holds one."""
+    (tmp_project / "input" / "doc.pptx").write_bytes(b"synthetic")
+    shard = paths.shard_path("doc", 1, "image")
+    elements_lib.write_shard(shard, 1, [{"type": "image", "asset": "assets/a.png"}])
+    fields = tmp_project / "fields.json"
+    fields.write_text(json.dumps({
+        "description": "A flow.", "figure_text": "Start\nStop",
+        "mermaid": "flowchart TD\n  A --> B", "data_table": [["Q1", 10]],
+    }))
+    result = run_script(
+        "extract-images/scripts/describe_image.py", "--doc", "doc", "--page", "1", "--asset", "assets/a.png",
+        "--fields", str(fields), cwd=tmp_project,
+    )
+    assert result.returncode == 0, result.stderr
+    el = json.loads(shard.read_text())["elements"][0]
+    assert (el["description"], el["figure_text"], el["data_table"]) == ("A flow.", "Start\nStop", [["Q1", 10]])
+    assert el["mermaid"].startswith("flowchart TD")
+
+
+def test_describe_image_refuses_unknown_fields(tmp_project):
+    (tmp_project / "input" / "doc.pptx").write_bytes(b"synthetic")
+    elements_lib.write_shard(paths.shard_path("doc", 1, "image"), 1, [{"type": "image", "asset": "assets/a.png"}])
+    fields = tmp_project / "fields.json"
+    fields.write_text(json.dumps({"description": "d", "colour": "red"}))
+    result = run_script(
+        "extract-images/scripts/describe_image.py", "--doc", "doc", "--page", "1", "--asset", "assets/a.png",
+        "--fields", str(fields), cwd=tmp_project,
+    )
+    assert result.returncode == 1 and "colour" in result.stderr

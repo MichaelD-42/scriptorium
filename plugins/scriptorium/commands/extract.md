@@ -105,6 +105,16 @@ durations, gates, warnings and page grades) and `state.py summary`; report
 the summary (passed / needs-human counts, each needs-human reason,
 documents with warnings) with the report's path, and **stop**.
 
+**Needs-human, attended.** When documents ended `needs-human` and the
+person is at the keyboard, ask about all of them in **one**
+AskUserQuestion call, one question per document: its reason in one or two
+sentences, and the options "Accept as is" and "Re-run pages <the pages
+the reason names>". The person writes other pages or a hint under
+"Other". For each re-run, `state.py reopen --doc <name> --pages <list>`,
+then the loop again; each extractor and grader brief for those pages
+carries the person's words verbatim as `person's note: ...`. Never ask
+for the pages and the hint in two questions.
+
 ### 1. Triage / resume
 
 - **Attempt 0**: run `<input_format>-triage/scripts/triage.py --doc <name>`

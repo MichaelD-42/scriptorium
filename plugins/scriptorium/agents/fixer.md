@@ -48,7 +48,7 @@ that passes the gate is the job.
    a public repository. Look at an existing test that imports the same
    script for the import pattern (conftest's `load_script` or
    `run_script`). Run it and see it fail:
-   `cd runs/overlay/work && uv run --project "${CLAUDE_PLUGIN_ROOT}" python -P -m pytest -q -o addopts= tests/test_lesson_<tag>_<n>.py`
+   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -P -m pytest -q -o addopts= --rootdir runs/overlay/work runs/overlay/work/tests/test_lesson_<tag>_<n>.py` (one command, no `cd`)
 3. **Patch the extraction code only**, the smallest change that makes the
    test pass:
    - `tools/extract-text/`

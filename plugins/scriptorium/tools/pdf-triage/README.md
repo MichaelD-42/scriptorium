@@ -93,6 +93,7 @@ says which ones this document needed:
 | `layout_table` | a table under half filled with a cell of 150+ characters: a grid that arranges prose (`lib/figures.py`'s `is_layout_table`) | `extract-text` reads its text as headings and paragraphs, not as a table |
 | `heading_in_block` | a text block with a run of lines in a heading style (bold, accent, or larger than the lines next to it) among lines that are not: a heading PyMuPDF grouped with the body above or below it | `extract-text` splits the heading off when it is one (a TOC entry, or a heading by size); a first line that is a TOC entry is split off in any style |
 | `side_margin_text` | a rotated line in the left or right margin band | removed as furniture by `extract-text` and `merge` |
+| `text_highlight` | a cluster of light fill rects one or two lines high behind text-layer lines, plus thin rules (`lib/figures.py`'s `is_text_highlight`) | `extract-images` treats it as a text box: no figure crop, the text stays body text |
 | `garbled_text_layer` | a page's text layer is mostly unmappable glyphs | the page goes to OCR (its tier) |
 | `text_language` | the text layer's stopwords are not only English (`deu`, `fra`, `spa`, `ita`, `nld`) | the orchestrator adds the languages to `ensure_language.py --extra`, for scans and bitmap labels |
 

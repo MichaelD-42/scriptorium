@@ -242,6 +242,13 @@ TEXT_BOX_AXIS_TOLERANCE = 0.5  # pt
 # BOX_CAPTION_MAX_GAP from its edge. A box with no caption next to it stays a
 # text box, so a boxed paragraph or a shaded ID row stays body text.
 BOX_GROUP_MAX_GAP = 24.0  # pt
+
+# A cluster of fill-only rects one or two text lines high and light enough
+# to read text on (lightness >= RULE_BAND_MAX_LIGHTNESS), with text on at
+# least one, plus at most thin rules (a side <= HIGHLIGHT_MIN_SIDE), is a
+# text highlight: coloured backgrounds behind words of body text, as
+# requirement tools print them. It takes the text-box path above.
+TEXT_HIGHLIGHT_MAX_HEIGHT = 24.0  # pt
 BOX_CAPTION_MAX_GAP = 36.0  # pt
 
 # Task A6: a caption line's text pattern -- "Figure 1: ...", "Fig. 2 ...",
@@ -974,6 +981,33 @@ def _is_text_box(cluster_rect, drawings: list[dict], page_lines: list[dict]) -> 
     return any(line_in_region(line["bbox"], raw_bbox) for line in page_lines)
 
 
+def _lightness(fill) -> float:
+    """Mean channel value of a PyMuPDF fill (gray, RGB or CMYK), 0 dark to 1 white."""
+    if len(fill) == 4:
+        return 1 - max(fill)
+    return sum(fill) / len(fill)
+
+
+def is_text_highlight(cluster_rect, drawings: list[dict], page_lines: list[dict]) -> bool:
+    """See TEXT_HIGHLIGHT_MAX_HEIGHT."""
+    highlights = []
+    for d in _drawings_in_cluster(cluster_rect, drawings):
+        fill = d.get("fill")
+        if d.get("color") is not None or not fill or any(item[0] != "re" for item in d.get("items", [])):
+            return False
+        r = d["rect"]
+        if min(r.width, r.height) <= HIGHLIGHT_MIN_SIDE:
+            continue  # a thin rule
+        if r.height > TEXT_HIGHLIGHT_MAX_HEIGHT or _lightness(fill) < RULE_BAND_MAX_LIGHTNESS:
+            return False
+        highlights.append(r)
+    return any(
+        r.y0 <= (line["bbox"][1] + line["bbox"][3]) / 2 <= r.y1 and line["bbox"][0] < r.x1 and line["bbox"][2] > r.x0
+        for r in highlights
+        for line in page_lines
+    )
+
+
 def _is_stroke_graphic(cluster_rect, drawings: list[dict], page_lines: list[dict]) -> bool:
     """See STROKE_GRAPHIC_MIN_CURVES."""
     curves = sum(1 for d in _drawings_in_cluster(cluster_rect, drawings) for item in d.get("items", []) if item[0] == "c")
@@ -1170,7 +1204,7 @@ def detect_figure_regions_with_exclusions(
         if area / page_area < MIN_CLUSTER_AREA_FRACTION and not _is_stroke_graphic(rect, significant, page_lines):
             excluded_regions.append({"bbox": bbox, "reason": "tiny"})
             continue
-        if _is_text_box(rect, significant, page_lines):
+        if _is_text_box(rect, significant, page_lines) or is_text_highlight(rect, significant, page_lines):
             box_candidates.append(raw)
             continue
         keep_unless_band_or_table(bbox, _drawings_in_cluster(rect, significant))

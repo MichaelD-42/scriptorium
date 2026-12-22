@@ -117,6 +117,21 @@ TOC_SEARCH_MAX_PAGES = 20
 CONTINUATION_MIN_QUALIFYING_LINES = 3
 CONTINUATION_MIN_LINE_FRACTION = 0.30
 
+# A TOC page whose entries lost their page numbers (Word prints a broken
+# field as "Error! Bookmark not defined.") has too few DOT_LEADER_RE lines.
+# Within TOC_SEARCH_MAX_PAGES it is still a TOC page when it has a line that
+# is only a TOC title and a dot leader (LEADER_RE). A short last TOC page is
+# a continuation page when it has a leader line and every other line is a
+# number or also on the TOC page before it, digits aside (the running
+# header and footer), with at least one such shared line.
+TOC_TITLE_RE = re.compile(
+    r"^(table of contents|contents|inhaltsverzeichnis|inhalt|sommaire|table des mati[eè]res"
+    r"|[íi]ndice|inhoud|inhoudsopgave)$",
+    re.IGNORECASE,
+)
+LEADER_RE = re.compile(r"\.{5,}")
+_DIGITS_RE = re.compile(r"\d+")
+
 # Fix wave I2: a TOC title can wrap. After a number-only line, or a numbered
 # title line with no leader, up to this many further lines without a leader
 # are joined to the title, until a leader line closes the entry.
@@ -282,6 +297,22 @@ def _is_continuation_page(lines: list[str], qualifying: int) -> bool:
     return (qualifying + number_only) / len(lines) >= CONTINUATION_MIN_LINE_FRACTION
 
 
+def _is_titled_toc_page(lines: list[str]) -> bool:
+    """See TOC_TITLE_RE."""
+    return any(TOC_TITLE_RE.match(line) for line in lines) and any(LEADER_RE.search(line) for line in lines)
+
+
+def _is_short_continuation_page(lines: list[str], previous_lines: list[str]) -> bool:
+    """See TOC_TITLE_RE: a leader line, a line shared with the previous TOC
+    page (digits aside), and nothing that is neither shared nor a number."""
+    seen = {_DIGITS_RE.sub("#", line) for line in previous_lines}
+    rest = [line for line in lines if not LEADER_RE.search(line)]
+    shared = [line for line in rest if _DIGITS_RE.sub("#", line) in seen]
+    return len(rest) < len(lines) and bool(shared) and all(
+        line in shared or NUMBER_ONLY_RE.match(line) for line in rest
+    )
+
+
 def find_printed_toc_pages(document) -> list[int]:
     """The contiguous run of pages, scanning from the start of the document
     and bounded to the first TOC_SEARCH_MAX_PAGES pages, whose dot-leader
@@ -295,19 +326,21 @@ def find_printed_toc_pages(document) -> list[int]:
     continuation page (fix wave I2, see CONTINUATION_MIN_QUALIFYING_LINES)."""
     toc_pages = []
     started = False
+    previous_lines: list[str] = []
     for page_number in range(1, document.page_count + 1):
         if not started and page_number > TOC_SEARCH_MAX_PAGES:
             break  # a TOC starts near the front; once started, it may run on
         page = document[page_number - 1]
         lines = _page_lines(page)
         qualifying = max(_qualifying_line_count(lines), _qualifying_row_count(page))
-        if qualifying >= MIN_QUALIFYING_LINES:
+        if qualifying >= MIN_QUALIFYING_LINES or (not started and _is_titled_toc_page(lines)):
             started = True
             toc_pages.append(page_number)
-        elif started and _is_continuation_page(lines, qualifying):
+        elif started and (_is_continuation_page(lines, qualifying) or _is_short_continuation_page(lines, previous_lines)):
             toc_pages.append(page_number)
         elif started:
             break
+        previous_lines = lines
     return toc_pages
 
 

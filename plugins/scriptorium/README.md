@@ -19,6 +19,22 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.3
+
+- **Fix**: coloured highlights behind words of body text (a requirement
+  tool's attribute lines) are no longer cropped as figures; the text stays
+  body text. Pre-analysis lists them as the `text_highlight` quirk.
+- **Fix**: a TOC page whose entries lost their page numbers (a broken
+  Word field), and a last TOC page holding one entry under the running
+  header, are TOC pages: no stray TOC heading, no empty page.
+- `describe_image.py --fields <file>` takes text with line breaks from a
+  JSON file. The extractor writes scratch files under `work/<doc>/tmp/`
+  and runs one command per call; the grader skips the gates report in
+  wave 1 and knows where the assets are; the fixer's test command needs
+  no `cd`.
+- At the end of a run, needs-human documents get one question each, in
+  one call: accept, or re-run named pages, with a hint under "Other".
+
 ## 0.9.2
 
 - **Fix**: a linked picture in a pptx slide no longer stops the slide's

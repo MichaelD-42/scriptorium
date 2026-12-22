@@ -91,12 +91,15 @@ def figure_text_note(text: str) -> str | None:
     return match.group(0) if match else None
 
 
+FIELD_NAMES = {"description", "data_table", "mermaid", "caption", "figure_text"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--doc", required=True)
     parser.add_argument("--page", required=True, type=int)
     parser.add_argument("--asset", required=True, help='e.g. "assets/page2_bitmap1.png"')
-    parser.add_argument("--description", required=True)
+    parser.add_argument("--description")
     parser.add_argument("--data-table", dest="data_table", default=None, help='JSON array of rows, e.g. \'[["Q1", 10], ["Q2", 14]]\'')
     parser.add_argument("--mermaid", default=None, help="mermaid diagram source (same keyword validation as mermaid_image.py)")
     parser.add_argument("--caption", default=None, help="deprecated backward-compat alias -- see module docstring")
@@ -105,7 +108,28 @@ def main() -> None:
         "--no-visible-text", dest="no_visible_text", action="store_true",
         help="record that the image has no printed caption and no visible text (checked on the render) -- refused when it has a caption or figure_text",
     )
+    parser.add_argument(
+        "--fields", type=Path,
+        help="JSON object with any of description, data_table (an array), mermaid, caption, figure_text: "
+        "text with line breaks without a multi-line argument; a flag given on the command line wins",
+    )
     args = parser.parse_args()
+    if args.fields:
+        try:
+            fields = json.loads(args.fields.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"error: --fields: {exc}", file=sys.stderr)
+            sys.exit(1)
+        unknown = set(fields) - FIELD_NAMES if isinstance(fields, dict) else {"(not an object)"}
+        if unknown:
+            print(f"error: --fields: unknown keys {sorted(unknown)}; allowed: {sorted(FIELD_NAMES)}", file=sys.stderr)
+            sys.exit(1)
+        for key, value in fields.items():
+            if getattr(args, key) is None:
+                setattr(args, key, json.dumps(value) if key == "data_table" else value)
+    if args.description is None:
+        print("error: --description (or a description in --fields) is required", file=sys.stderr)
+        sys.exit(1)
 
     parsed_table = None
     if args.data_table is not None:

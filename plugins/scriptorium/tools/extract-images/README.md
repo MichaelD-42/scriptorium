@@ -31,7 +31,10 @@ Handles both image kinds a PDF can contain:
   - it's a text box (fix wave I1): its drawings form exactly one
     axis-aligned rectangle (one `re` item, or at most 4 axis-aligned
     lines, no curves) with at least one text-layer line inside — a boxed
-    paragraph or a shaded ID row. Its text stays body text in
+    paragraph or a shaded ID row. A text highlight counts too: fill-only
+    rects at most 24 pt high and light enough to read text on, with text
+    on one, plus at most thin rules (coloured backgrounds behind words of
+    a requirement line). Its text stays body text in
     `extract-text`; nothing is cropped. Nearby text boxes (at most 24 pt
     apart on one axis, overlapping on the other) are grouped first, and
     a group or a single box with a "Figure n" caption line within 36 pt
@@ -218,6 +221,10 @@ extractor may replace such a `figure_text` with `describe_image.py
   A --> B']
   ```
 
+  - `--fields <file>` (optional) reads any of `description`,
+    `data_table` (an array), `mermaid`, `caption` and `figure_text` from a
+    JSON object, so text with line breaks needs no multi-line argument. A
+    flag given on the command line wins; an unknown key exits 1.
   - `--description` is always given, for any figure.
   - `--data-table` (optional) is a JSON array of rows — only for a
     chart-like figure; it's parsed and stored as a structure, not kept as a
