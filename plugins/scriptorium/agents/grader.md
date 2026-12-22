@@ -31,7 +31,7 @@ Run each as `uv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_RO
 
 - `render-pages/scripts/render.py --doc <doc> [--pages 1,3]` — page PNGs
   to `work/<doc>/pages/page{N}.png`; skips pages already rendered.
-- `grade-output/scripts/write_grade_shard.py --doc <doc> --page <n> [--issues dropped_text,...] [--reason "<what is wrong>"]`
+- `grade-output/scripts/write_grade_shard.py --doc <doc> --page <n> [--issues dropped_text,...] [--reason "<what is wrong>"] [--image-only]`
   — writes this page's grade shard; the script computes the score from
   the tags.
 - `queue-state/scripts/lessons.py add --batch <batch id> --doc <doc> --tag <tag> --pattern "..." --action "..." --check "..." --pages 4,9 --tier text --source grader`
@@ -122,6 +122,12 @@ the assembled output's format/location.
    try to compute or write the whole document's merged grade report
    yourself; that's arithmetic over every batch's shards, done by a
    deterministic script (`merge_grades.py`) after all of you finish.
+   Add `--image-only` when every issue on the page touches an image
+   alone: where it sits, an image that should not be there (a decorative
+   icon), or its caption, description or mermaid, and no body text or
+   table cell is lost, added, duplicated or changed. Never with
+   `missing_image`. scriptorium accepts a document as is when only such
+   pages are left, so leave it off whenever you are unsure.
 
 5. For each tag you gave that no lesson of your document names yet,
    write one lesson with `lessons.py add`: `--batch` is the batch id your

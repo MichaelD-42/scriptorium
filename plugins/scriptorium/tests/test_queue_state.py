@@ -451,3 +451,42 @@ class TestCli:
         assert json.loads(result.stdout)["status"] == "retrying", result.stderr
         assert not paths.grade_shard_path("s", 1).exists()
         assert paths.grade_shard_path("s", 2).exists()
+
+
+class TestAutoAccept:
+    """A needs-human document whose only defects touch images is accepted
+    by scriptorium itself, with the decision recorded."""
+
+    @staticmethod
+    def _scored(per_page, checks=(), score=0.99):
+        report = _report(per_page, checks)
+        report["rubric_verdict"].update(score=score, threshold=0.85)
+        return report
+
+    @staticmethod
+    def _image_only(n):
+        return {**_page(n, ["wrong_reading_order"], "the plot sits at the page end"), "image_only": True}
+
+    def test_image_only_defects_at_the_last_tier_are_accepted(self):
+        out = _decide(self._scored([self._image_only(19)]), {19: "vision"})
+        assert out["status"] == "passed"
+        assert out["accepted"]["by"] == "scriptorium" and out["accepted"]["pages"] == [19]
+        assert "page 19" in out["accepted"]["defects"]
+
+    def test_a_text_defect_still_asks(self):
+        report = self._scored([self._image_only(19), _page(16, ["table_corruption"])])
+        assert _decide(report, {16: "vision", 19: "vision"})["status"] == "needs-human"
+
+    def test_a_missing_figure_still_asks(self):
+        page = {**_page(4, ["missing_image"]), "image_only": True}
+        assert _decide(self._scored([page]), {4: "vision"}, attempt=2)["status"] == "needs-human"
+
+    def test_a_failed_gate_still_asks(self):
+        check = {"name": "no_empty_pages", "passed": False, "detail": "empty pages: [3]"}
+        assert _decide(self._scored([self._image_only(19)], [check]), {19: "vision"})["status"] == "needs-human"
+
+    def test_a_score_under_the_threshold_still_asks(self):
+        assert _decide(self._scored([self._image_only(19)], score=0.8), {19: "vision"})["status"] == "needs-human"
+
+    def test_a_retry_comes_before_accepting(self):
+        assert _decide(self._scored([self._image_only(19)]), {19: "text"})["status"] == "retrying"

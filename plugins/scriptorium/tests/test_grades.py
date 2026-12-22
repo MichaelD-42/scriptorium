@@ -394,3 +394,15 @@ def test_an_ungraded_page_stops_the_merge(tmp_project, monkeypatch, capsys):
     assert exc_info.value.code == 1
     assert "[3]" in capsys.readouterr().err
     assert not paths.grade_report_json("doc").exists()
+
+
+def test_image_only_is_recorded_and_refused_with_a_missing_figure(tmp_project):
+    from conftest import run_script
+    (tmp_project / "input" / "d.pdf").write_bytes(b"%PDF-1.4")
+    ok = run_script("grade-output/scripts/write_grade_shard.py", "--doc", "d", "--page", "1",
+                    "--issues", "wrong_reading_order", "--reason", "plot at page end", "--image-only", cwd=tmp_project)
+    assert ok.returncode == 0, ok.stderr
+    assert json.loads(paths.grade_shard_path("d", 1).read_text())["image_only"] is True
+    bad = run_script("grade-output/scripts/write_grade_shard.py", "--doc", "d", "--page", "2",
+                     "--issues", "missing_image", "--image-only", cwd=tmp_project)
+    assert bad.returncode == 1

@@ -56,6 +56,7 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
     `tiers` each page's body tier as extracted (elements.json)."""
     entry = {**entry, "escalated_pages": {}}
     entry.pop("reason", None)
+    entry.pop("accepted", None)
     if report.get("warnings"):
         entry["warnings"] = report["warnings"]
     if report["overall_passed"]:
@@ -113,6 +114,7 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
         else:
             escalate(page, tier, True, reason, body=False)
 
+    gates_failed = bool(unretryable) or any(not c["passed"] and c["name"] in NEEDS_HUMAN_GATES for c in report["gates"]["checks"])
     human += unretryable  # a retry re-extracts pages; it cannot fix a document-level gate
     attempts = entry["attempt"] - entry.get("attempt_base", 0)  # a reopen starts the count again
     if escalations and attempts < max_attempts:
@@ -129,7 +131,33 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
     else:
         entry["status"] = "needs-human"
         entry["reason"] = "rubric failed without page-level issues to retry"
+    if entry["status"] == "needs-human" and not gates_failed:
+        accepted = auto_accept(report)
+        if accepted:
+            entry["status"], entry["accepted"] = "passed", {**accepted, "defects": entry.pop("reason")}
     return entry
+
+
+def auto_accept(report: dict) -> dict | None:
+    """A needs-human document scriptorium accepts as is: the score at or
+    above the threshold, and every page with issues marked `image_only` by
+    its grader (no body text or table cell lost, added or changed) and
+    without `missing_image`. Returns the decision record, or None: then a
+    person decides. Gates are checked by the caller."""
+    verdict = report["rubric_verdict"]
+    score, threshold = verdict.get("score"), verdict.get("threshold")
+    flawed = [p for p in verdict["per_page"] if p.get("issues")]
+    if score is None or threshold is None or score < threshold or not flawed:
+        return None
+    if not all(p.get("image_only") and "missing_image" not in p["issues"] for p in flawed):
+        return None
+    return {
+        "by": "scriptorium",
+        "decision": "accept as is",
+        "reason": "only image defects left (placement, a decorative image, a caption or description); "
+                  "no text or table data affected, and the score meets the threshold",
+        "pages": [p["page_number"] for p in flawed],
+    }
 
 
 def page_tiers(doc: str) -> dict[int, str]:
@@ -321,6 +349,7 @@ def cmd_reopen(args) -> None:
         escalated[str(n)] = {"tier": tier, "recheck_images": True, "body": True, "reason": "reopened"}
     _close_attempt(entry, status=entry["status"])
     entry.pop("reason", None)
+    entry.pop("accepted", None)
     entry.update(status="retrying", attempt_base=entry["attempt"], attempt=entry["attempt"] + 1,
                  escalated_pages=escalated)
     _open_attempt(entry)
@@ -335,6 +364,7 @@ def summary(state: dict) -> dict:
     return {
         "counts": counts,
         "needs_human": {n: e.get("reason") for n, e in state["docs"].items() if e["status"] == "needs-human"},
+        "accepted": {n: e["accepted"] for n, e in state["docs"].items() if e.get("accepted")},
         "warnings": {n: len(e["warnings"]) for n, e in state["docs"].items() if e.get("warnings")},
     }
 

@@ -14,7 +14,7 @@ run each.
 | `set-lang --doc <name> --lang-flag <f> [--tessdata-prefix <p>]` | records `ensure_language.py`'s result |
 | `decide --doc <name> --max-attempts <n>` | applies `output/<doc>/grade-report.json` (rules below) |
 | `reopen --doc <name> --pages <list> [--tier text\|ocr\|vision]` | sends pages of a `passed` or `needs-human` document back through the loop as `retrying` (a rescan or a script patch changed them). Each page keeps its merged tier unless `--tier` names one; a lower `--tier` deletes the page's higher body shards, so paid vision work is only dropped on request. Always deletes the pages' grade shards. A page with no body shard (a rejected document) is refused. The attempt counter goes on and a new attempt record opens; `attempt_base` makes `--max-attempts` count from the reopen |
-| `summary` | status counts, needs-human reasons, warning counts |
+| `summary` | status counts, needs-human reasons, auto-accepted documents, warning counts |
 
 Writes are atomic (temp file, then rename). `next` opens an attempt
 record (`started_at`) when it picks a document, and `decide` opens the next
@@ -86,6 +86,13 @@ own is counted at `vision`.
    with all reasons. Else `attempt >= max_attempts` → `needs-human`. Else no
    page to retry (a low score without tags) → `needs-human`, since a retry
    would re-run nothing.
+5. Auto-accept: a `needs-human` outcome becomes `passed` when every gate
+   passed, the score meets the threshold, and every page with issues is
+   marked `image_only` by its grader and has no `missing_image`. The entry
+   records `accepted`: `by: "scriptorium"`, `decision`, `reason`, `pages`
+   and the `defects` text that would have gone to a person. `summary`
+   lists these under `accepted`. A text, table or missing-figure defect
+   always goes to a person.
 
 ## `lessons.py` — what this run has learned
 

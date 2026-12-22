@@ -19,6 +19,17 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.5
+
+- A document left with only image defects is accepted by scriptorium:
+  the grader marks such a page `--image-only` (a misplaced or decorative
+  image, a caption or description; no text or table cell affected), and
+  when every gate passed, the score meets the threshold and every flawed
+  page is image-only, `state.py decide` sets `passed` with an `accepted`
+  record (who, decision, reason, pages, defects) instead of
+  `needs-human`. A text, table or missing-figure defect still goes to a
+  person.
+
 ## 0.9.4
 
 - **Fix**: a blank span at the end of a line (Word's paragraph mark,
