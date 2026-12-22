@@ -151,3 +151,26 @@ class TestRowJoins:
         elements_lib.apply_page_break_joins(pages)
         assert pages[1]["elements"][0]["text"] == "ASIL Value: To Be Selected"
         assert len(pages[2]["elements"]) == 1
+
+
+class TestRowCutByThePageBreak:
+    def _join(self, last_row, first_row):
+        pages = _pages(
+            [_table([["Name", "Description", "Unit"], last_row])],
+            [_table([first_row, ["Next", "Another row", "s"]], y0=32)],
+        )
+        elements_lib.apply_page_break_joins(pages)
+        return pages[1]["elements"][0]["rows"]
+
+    def test_the_rest_of_a_cell_is_joined_into_it(self):
+        rows = self._join(["Mode", "Selects the colour of the", "-"], ["", "background (light or dark)", ""])
+        assert rows == [
+            ["Name", "Description", "Unit"],
+            ["Mode", "Selects the colour of the background (light or dark)", "-"],
+            ["Next", "Another row", "s"],
+        ]
+
+    def test_a_row_under_a_spanning_cell_stays_a_row(self):
+        """Control: an empty first cell under a cell that spans rows."""
+        rows = self._join(["Mode", "Light colour", "-"], ["", "Dark colour", "-"])
+        assert rows[2] == ["", "Dark colour", "-"]

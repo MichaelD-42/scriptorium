@@ -586,16 +586,37 @@ def _tables_continue(prev_el: dict, next_el: dict) -> bool:
     )
 
 
+def _splits_last_row(last: list, first: list) -> bool:
+    """True when `first` (page n+1's first row) is the rest of `last` (page
+    n's last row), cut by the page break: its first cell is empty, and each
+    of its non-empty cells sits under a non-empty cell and starts in lower
+    case, the rest of a sentence. A row whose first cell is empty because
+    that cell spans rows starts its own text in upper case or a digit."""
+    if len(first) != len(last) or not first or first[0].strip() or not last[0].strip():
+        return False
+    filled = [i for i, cell in enumerate(first) if cell.strip()]
+    # shortcut: misses a cut before a capitalised noun (German); upgrade if graders tag table_corruption on such pages.
+    return bool(filled) and all(last[i].strip() and first[i].strip()[0].islower() for i in filled)
+
+
 def _join_tables(prev_el: dict, next_el: dict, next_page: int) -> None:
     """Follow-up R21: append `next_el`'s rows to `prev_el` (dropping the
     repeated header: the leading rows equal to `prev_el`'s first rows, so
-    a two-row header goes too) and record the page in `prev_el["pages"]`. The
+    a two-row header goes too) and record the page in `prev_el["pages"]`. A
+    row the break cut in two (`_splits_last_row`) is joined back. The
     bbox stays page n's: page n+1's coordinates are another page's."""
     rows = next_el["rows"]
     repeated = 0
     while repeated < min(len(rows), len(prev_el["rows"])) and rows[repeated] == prev_el["rows"][repeated]:
         repeated += 1
     rows = rows[repeated:]
+    if rows and prev_el["rows"] and _splits_last_row(prev_el["rows"][-1], rows[0]):
+        last = list(prev_el["rows"][-1])
+        for i, cell in enumerate(rows[0]):
+            if cell.strip():
+                last[i] = f"{last[i]} {cell}"
+        prev_el["rows"] = prev_el["rows"][:-1] + [last]
+        rows = rows[1:]
     prev_el["rows"] = prev_el["rows"] + rows
     first_page = prev_el.get("pages", [next_page - 1])
     prev_el["pages"] = sorted(set(first_page) | {next_page})

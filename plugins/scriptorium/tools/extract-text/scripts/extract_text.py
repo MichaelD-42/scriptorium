@@ -1739,7 +1739,8 @@ def extract_page_text_blocks(page, body_size: float | None) -> tuple[list[dict],
             line_spans = line.get("spans", [])
             for span in line_spans:
                 sizes.append(span["size"])
-                line_max_size = max(line_max_size, span["size"])
+                if span["text"].strip():  # a blank span (Word's paragraph mark) sets no size
+                    line_max_size = max(line_max_size, span["size"])
             lines.append({
                 "text": stripped,
                 "masked": furniture_lib.furniture_key(raw_stripped),

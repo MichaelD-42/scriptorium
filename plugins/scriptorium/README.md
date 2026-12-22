@@ -19,6 +19,16 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.4
+
+- **Fix**: a blank span at the end of a line (Word's paragraph mark,
+  often larger) no longer sets the line's size, so bold keywords and
+  formula lines at body size are no longer sub-headings. Pages with them
+  stay at the text tier instead of escalating to vision.
+- **Fix**: a table row cut by a page break is joined back into the cells
+  above it when its first cell is empty and its text continues in lower
+  case.
+
 ## 0.9.3
 
 - **Fix**: coloured highlights behind words of body text (a requirement
