@@ -19,6 +19,14 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.8
+
+- Auto-accept also covers the two gates that lose no content and that no
+  tier changes: `toc_headings_match` and `furniture_absent`. A document
+  failing only those, with page defects inside the rule and the score
+  at the threshold, is accepted and recorded. Every other failed gate
+  still goes to a person.
+
 ## 0.9.7
 
 - **Fix**: an outline entry whose title is printed nowhere in the

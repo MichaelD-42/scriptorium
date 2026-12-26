@@ -36,6 +36,11 @@ TIER_ORDER = ("text", "ocr", "vision")
 # Deterministic extraction, no rendered page: a content defect cannot be retried.
 DIGITAL_NATIVE = ("docx", "xlsx", "html")
 NEEDS_HUMAN_GATES = ("furniture_absent", "toc_headings_match")
+# Gates whose failure loses no content: headings that disagree with the
+# TOC (a heading that vanished is the graders' dropped_text), and page
+# furniture left in (text added, none lost). No tier changes either, so
+# auto_accept may accept a document they fail.
+NO_LOSS_GATES = frozenset(NEEDS_HUMAN_GATES)
 
 
 def load_state() -> dict:
@@ -114,7 +119,7 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
         else:
             escalate(page, tier, True, reason, body=False)
 
-    gates_failed = bool(unretryable) or any(not c["passed"] and c["name"] in NEEDS_HUMAN_GATES for c in report["gates"]["checks"])
+    failed_gates = [c["name"] for c in report["gates"]["checks"] if not c["passed"]]
     human += unretryable  # a retry re-extracts pages; it cannot fix a document-level gate
     attempts = entry["attempt"] - entry.get("attempt_base", 0)  # a reopen starts the count again
     if escalations and attempts < max_attempts:
@@ -131,25 +136,26 @@ def decide(entry: dict, report: dict, tiers: dict[int, str], max_attempts: int) 
     else:
         entry["status"] = "needs-human"
         entry["reason"] = "rubric failed without page-level issues to retry"
-    if entry["status"] == "needs-human" and not gates_failed:
-        accepted = auto_accept(report)
+    if entry["status"] == "needs-human" and set(failed_gates) <= NO_LOSS_GATES:
+        accepted = auto_accept(report, failed_gates)
         if accepted:
             entry["status"], entry["accepted"] = "passed", {**accepted, "defects": entry.pop("reason")}
     return entry
 
 
-def auto_accept(report: dict) -> dict | None:
+def auto_accept(report: dict, failed_gates: list[str] | None = None) -> dict | None:
     """A needs-human document scriptorium accepts as is, since no retry is
     left that could change it: the score at or above the threshold, and
     every page with issues either marked `image_only` by its grader or
     tagged only with grades.NO_LOSS_ISSUES (duplicates, misplacement, a
     page-break split, a caption), never `missing_image`. Returns the
-    decision record, or None: then a person decides. Gates are checked by
-    the caller."""
+    decision record, or None: then a person decides. `failed_gates` are
+    the gates that failed, all in NO_LOSS_GATES (the caller checks that);
+    a document with no flawed page is accepted on them alone."""
     verdict = report["rubric_verdict"]
     score, threshold = verdict.get("score"), verdict.get("threshold")
     flawed = [p for p in verdict["per_page"] if p.get("issues")]
-    if score is None or threshold is None or score < threshold or not flawed:
+    if score is None or threshold is None or score < threshold or not (flawed or failed_gates):
         return None
     def no_loss(page: dict) -> bool:
         issues = set(page["issues"])
@@ -157,12 +163,13 @@ def auto_accept(report: dict) -> dict | None:
 
     if not all(no_loss(p) for p in flawed):
         return None
+    gates_note = f"; failed gates that lose no content and no tier changes: {', '.join(failed_gates)}" if failed_gates else ""
     return {
         "by": "scriptorium",
         "decision": "accept as is",
         "reason": "no retry left can change the result, and the defects left lose no content "
                   "(text shown twice, an element in the wrong place, a page-break split, an image's "
-                  "caption or description); the score meets the threshold",
+                  "caption or description); the score meets the threshold" + gates_note,
         "pages": [p["page_number"] for p in flawed],
     }
 

@@ -91,12 +91,16 @@ own is counted at `vision`.
    threshold, and every page with issues is marked `image_only` by its
    grader or tagged only with `lib/grades.py`'s `NO_LOSS_ISSUES`
    (`duplicated_text`, `wrong_reading_order`, `split_paragraph`,
-   `bad_caption`, `bad_mermaid`), never `missing_image`. The entry
+   `bad_caption`, `bad_mermaid`), never `missing_image`, and every failed
+   gate is in `NO_LOSS_GATES` (`toc_headings_match`, `furniture_absent`:
+   no tier changes them and they lose no content). A document whose only
+   problem is such a gate is accepted on it alone. The entry
    records `accepted`: `by: "scriptorium"`, `decision`, `reason`, `pages`
    and the `defects` text that would have gone to a person. `summary`
    lists these under `accepted`. Dropped or invented text, a table
-   defect, a wrong heading level and a missing figure always go to a
-   person.
+   defect, a wrong heading level, a missing figure and any other failed
+   gate (an empty page, a missing asset, low text coverage) always go to
+   a person.
 
 ## `lessons.py` — what this run has learned
 

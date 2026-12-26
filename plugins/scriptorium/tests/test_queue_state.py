@@ -502,3 +502,19 @@ class TestAutoAccept:
     def test_no_loss_defects_under_the_threshold_still_ask(self):
         report = self._scored([_page(5, ["duplicated_text"])], score=0.77)
         assert _decide(report, {5: "vision"})["status"] == "needs-human"
+
+    TOC_FAIL = {"name": "toc_headings_match", "passed": False, "detail": "missing: 'Slide 1' (page 1)"}
+
+    def test_a_no_loss_gate_alone_is_accepted(self):
+        out = _decide(self._scored([_page(1, [])], [self.TOC_FAIL], score=1.0), {1: "vision"})
+        assert out["status"] == "passed"
+        assert "toc_headings_match" in out["accepted"]["reason"] and out["accepted"]["pages"] == []
+
+    def test_a_no_loss_gate_with_lost_text_still_asks(self):
+        out = _decide(self._scored([_page(1, ["dropped_text"])], [self.TOC_FAIL]), {1: "vision"})
+        assert out["status"] == "needs-human"
+
+    def test_a_no_loss_gate_beside_a_loss_gate_still_asks(self):
+        empty = {"name": "no_empty_pages", "passed": False, "detail": "empty pages: [2]"}
+        out = _decide(self._scored([_page(1, [])], [self.TOC_FAIL, empty], score=1.0), {1: "vision"})
+        assert out["status"] == "needs-human"
