@@ -19,6 +19,15 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.7
+
+- **Fix**: an outline entry whose title is printed nowhere in the
+  document is no TOC entry. A slide deck exported to PDF gets an outline
+  of made-up labels (a body root, "Slide 1"); `toc_headings_match` no
+  longer fails the deck on them.
+- At the end of a run, needs-human documents are asked about again after
+  a re-run that ends needs-human again, never ended silently.
+
 ## 0.9.6
 
 - Auto-accept covers more: once no retry is left that could change a

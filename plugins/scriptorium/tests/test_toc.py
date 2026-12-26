@@ -127,9 +127,8 @@ class TestOutlineTocTakesPriority:
     def _make_outline_pdf(self, tmp_path: Path) -> Path:
         out_path = tmp_path / "outline_only.pdf"
         document = fitz.open()
-        document.new_page()
-        document.new_page()
-        document.new_page()
+        for heading in ("1 Introduction", "1.1 Overview", "Appendix"):
+            document.new_page().insert_text((72, 72), heading, fontsize=14)
         document.set_toc([
             [1, "1 Introduction", 1],
             [2, "1.1 Overview", 2],
@@ -411,3 +410,39 @@ def load_script_gates():
     from conftest import load_script
 
     return load_script("grade-output/scripts/gates.py", "gates_module_toc_e2e")
+
+
+class TestExportLabelOutline:
+    """A slide deck exported to PDF gets an outline of labels the exporter
+    made up (a body root, "Slide 1"), printed nowhere: no TOC to match."""
+
+    def _deck(self, tmp_path: Path, outline) -> Path:
+        out_path = tmp_path / "deck.pdf"
+        document = fitz.open()
+        document.new_page().insert_text((72, 72), "Quarterly garden plan", fontsize=24)
+        document.set_toc(outline)
+        document.save(out_path)
+        document.close()
+        return out_path
+
+    def test_unprinted_export_labels_give_no_entries(self, tmp_path):
+        pdf = self._deck(tmp_path, [[1, "Main part", 1], [2, "Slide 1", 1]])
+        with fitz.open(pdf) as document:
+            assert toc.detect_toc(document)[0] == []
+
+    def test_a_printed_entry_beside_labels_is_kept(self, tmp_path):
+        pdf = self._deck(tmp_path, [[1, "Main part", 1], [2, "Quarterly garden plan", 1]])
+        with fitz.open(pdf) as document:
+            assert [e["title"] for e in toc.detect_toc(document)[0]] == ["Quarterly garden plan"]
+
+    def test_a_title_hyphenated_at_a_line_end_is_printed(self, tmp_path):
+        out_path = tmp_path / "wrap.pdf"
+        document = fitz.open()
+        page = document.new_page()
+        page.insert_text((72, 72), "2 Rain-", fontsize=14)
+        page.insert_text((72, 90), "water storage", fontsize=14)
+        document.set_toc([[1, "2 Rainwater storage", 1]])
+        document.save(out_path)
+        document.close()
+        with fitz.open(out_path) as document:
+            assert [e["title"] for e in toc.detect_toc(document)[0]] == ["Rainwater storage"]

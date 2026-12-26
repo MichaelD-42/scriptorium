@@ -123,7 +123,11 @@ Also writes `work/<doc-name>/toc.json`:
    `number`; otherwise `number` is `null`. `level` is the outline's own
    level, except for a section number (dotted parts of at most 3 digits):
    then it is the number's dot depth, because an outline level set from a
-   wrong paragraph style is more common than a wrong printed number. The printed TOC page scan (step 2) still runs, but only to find
+   wrong paragraph style is more common than a wrong printed number. An
+   entry whose title is printed nowhere in the document (text layer,
+   normalized, line-end hyphens joined) is dropped: an exporter's label
+   such as a slide deck's "Slide 1". An outline of only such labels
+   counts as none, and the printed TOC pages give the entries. The printed TOC page scan (step 2) still runs, but only to find
    the TOC pages: every page it finds is marked `role: "toc"`, so the
    extractors skip it (fix wave M6). Its lines are not parsed into
    entries for this path.

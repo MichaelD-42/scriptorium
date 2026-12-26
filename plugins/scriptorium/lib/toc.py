@@ -185,14 +185,28 @@ def toc_from_outline(document) -> list[dict]:
     """`document.get_toc()` entries, mapped onto this module's shape. Empty
     list if the document has no outline. A section number's dot depth wins
     over a differing outline level: outline levels often come from
-    paragraph styles an author set wrong, the printed number less often."""
+    paragraph styles an author set wrong, the printed number less often.
+    An entry whose title is printed nowhere in the document is dropped: a
+    label the exporter made up, such as a slide deck's "Slide 1" and its
+    body root, names no heading to match."""
+    outline = document.get_toc()
+    printed = _printed_text(document) if outline else ""
     entries = []
-    for level, title, page in document.get_toc():
+    for level, title, page in outline:
         number, clean_title = _split_leading_number(title)
+        if normalize_toc_text(clean_title) not in printed:
+            continue
         if number is not None and SECTION_NUMBER_RE.match(number):
             level = _level_from_number(number)
         entries.append({"number": number, "title": clean_title, "page": page, "level": level})
     return entries
+
+
+def _printed_text(document) -> str:
+    """The document's text layer, normalized as TOC text is, with words
+    hyphenated at a line end joined, for the outline's printed-title test."""
+    text = " ".join(page.get_text() for page in document)
+    return normalize_toc_text(re.sub(r"(?<=[^\W\d_])-\s*\n\s*(?=[^\W\d_])", "", text))
 
 
 def _page_lines(page) -> list[str]:

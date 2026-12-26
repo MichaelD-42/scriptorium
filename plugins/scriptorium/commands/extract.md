@@ -117,7 +117,10 @@ the reason names>". The person writes other pages or a hint under
 "Other". For each re-run, `state.py reopen --doc <name> --pages <list>`,
 then the loop again; each extractor and grader brief for those pages
 carries the person's words verbatim as `person's note: ...`. Never ask
-for the pages and the hint in two questions.
+for the pages and the hint in two questions. Ask again each time the loop
+ends with `needs-human` documents: an answer covers only the outcome it
+was given for, so a re-run that ends `needs-human` again is asked about
+again, never ended silently.
 
 ### 1. Triage / resume
 
