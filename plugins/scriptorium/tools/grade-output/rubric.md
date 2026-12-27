@@ -55,6 +55,13 @@ Markdown/HTML body when applying the criteria below.
 
 ## Correct by design — not issues
 
+- **Hidden text** — a blockquote at the end of a page that starts with
+  **In the PDF's text layer, not shown on the page:** holds text the PDF
+  carries but a clip path keeps off the page (`merge.py` adds it from the
+  text layer). It is not on the page image by design: never
+  `hallucinated_text`, `duplicated_text` or `wrong_reading_order`, and the
+  page's other content is graded as if it were absent.
+
 - **Visual layout is not reproduced** — the output is a linear document.
   Columns, side-by-side boxes, spacing, colours and a layout table's grid
   are not graded. A layout table rendered as a Markdown table, or flattened

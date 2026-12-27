@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import elements as elements_lib  # noqa: E402
+import hidden_text  # noqa: E402
 import paths  # noqa: E402
 
 import reqif_builder  # noqa: E402
@@ -153,6 +154,16 @@ def render_list_item_markdown(el: dict, depth: int | None = None) -> str:
     return f"{indent}{marker_render} {el['text']}"
 
 
+def paragraph_markdown(el: dict) -> str:
+    """A paragraph's Markdown. Hidden text (lib/hidden_text.py: in the
+    PDF's text layer, never drawn) is a blockquote, its marker line bold."""
+    if not el.get("hidden"):
+        return el["text"]
+    if el["text"] == hidden_text.MARKER_TEXT:
+        return f"> **{el['text']}**"
+    return f"> {el['text']}"
+
+
 def elements_to_markdown(elements: list[dict], asset_prefix: str = "") -> str:
     lines = []
     depths = list_item_depths(elements)
@@ -160,7 +171,11 @@ def elements_to_markdown(elements: list[dict], asset_prefix: str = "") -> str:
         if el["type"] == "heading":
             lines.append(f"{'#' * el['level']} {el['text']}")
         elif el["type"] == "paragraph":
-            lines.append(el["text"])
+            lines.append(paragraph_markdown(el))
+            # Hidden rows stay one blockquote: a bare ">" between them.
+            if el.get("hidden") and i + 1 < len(elements) and elements[i + 1].get("hidden"):
+                lines.append(">")
+                continue
         elif el["type"] == "list_item":
             lines.append(render_list_item_markdown(el, depths[i]))
             # Consecutive list items render with no blank line between them
@@ -201,7 +216,7 @@ def to_markdown(doc_data: dict) -> str:
 
 # The element fields a jsonl record carries when set (bbox: provenance on the page).
 JSONL_FIELDS = ("level", "marker", "text", "rows", "asset", "caption", "description",
-                "figure_text", "data_table", "mermaid", "bbox")
+                "figure_text", "data_table", "mermaid", "bbox", "hidden")
 
 
 def to_jsonl(doc_data: dict) -> str:
@@ -524,7 +539,11 @@ def elements_to_markdown_with_anchors(elements: list[dict], asset_prefix: str = 
             lines.append("")
             lines.append(f"{'#' * el['level']} {el['text']}")
         elif el["type"] == "paragraph":
-            lines.append(el["text"])
+            lines.append(paragraph_markdown(el))
+            # Hidden rows stay one blockquote: a bare ">" between them.
+            if el.get("hidden") and i + 1 < len(elements) and elements[i + 1].get("hidden"):
+                lines.append(">")
+                continue
         elif el["type"] == "list_item":
             # Same rendering/blank-line rule as elements_to_markdown -- see
             # render_list_item_markdown's docstring.

@@ -104,7 +104,10 @@ the assembled output's format/location.
    design" list first: removed page furniture, an empty `skipped: toc`
    or `skipped: blank` page, lists, and paragraphs joined across a page break are not
    issues. A caption is only a line printed outside a figure that names
-   it; text inside a figure or image is never a caption. Tag
+   it; text inside a figure or image is never a caption. A closing
+   blockquote headed **In the PDF's text layer, not shown on the page:**
+   is hidden text the script kept from the PDF: it is not on the PNG by
+   design, so it gets no tag. Tag
    `bad_caption` only when a printed caption is missing from the output
    or wrong. A gap in a figure's `figure_text` (the text inside it) gets
    no tag; mention it in the reason at most.

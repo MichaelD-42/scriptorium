@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import figures as figures_lib  # noqa: E402
 import furniture as furniture_lib  # noqa: E402
+import hidden_text  # noqa: E402
 import languages as languages_lib  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
@@ -39,6 +40,7 @@ MEASURES = {
     "side_margin_text": "removed as page furniture: extract-text, merge",
     "garbled_text_layer": "extracted by OCR instead of the text layer: triage tier",
     "text_highlight": "coloured backgrounds behind body text stay body text, not a figure crop: extract-images",
+    "hidden_text": "text-layer lines a clip path keeps off the page are kept, as a marked blockquote after the page: merge",
     "text_language": "OCR language for scanned pages and bitmap labels: ensure_language.py --extra",
 }
 
@@ -118,6 +120,8 @@ def analyze(
             found["side_margin_text"].append(n)
         if _has_text_highlight(page):
             found["text_highlight"].append(n)
+        if hidden_text.hidden_rows(page):
+            found["hidden_text"].append(n)
     furniture_xrefs = set(furniture.get("image_xrefs", []))
     bitmap_pages = [
         n for n in range(1, document.page_count + 1)

@@ -131,6 +131,16 @@ so a few stray lines do not send the document to a human. It has no page
 (`toc.json` does not record which TOC page a line came from), so no grader
 batch picks it up; the loop summary reports it.
 
+## `hidden_text` (warning, not a gate)
+
+`gates.py` appends a `{"name": "hidden_text", "page": ..., "rows": ...,
+"detail": ...}` entry for every page `merge.py` added hidden text to
+(`lib/hidden_text.py`): the PDF carries text the page never draws, and the
+output keeps it as a marked blockquote. `text_layer_coverage` and
+`no_empty_pages` leave hidden elements out: the clipped text layer they
+compare against has none of it, and a page whose only elements are hidden
+is still empty.
+
 ## `orphan_figure_caption` (warning, not a gate)
 
 `gates.py` also appends a `{"name": "orphan_figure_caption", "page": ...,

@@ -75,7 +75,9 @@ def check_no_empty_pages(doc_data: dict) -> dict:
     empty = [
         p["page_number"]
         for p in doc_data["pages"].values()
-        if not p["elements"] and not p.get("skipped") and p["page_number"] not in joined
+        # Hidden text (lib/hidden_text.py) is not the page's own extraction.
+        if not [el for el in p["elements"] if not el.get("hidden")]
+        and not p.get("skipped") and p["page_number"] not in joined
     ]
     return {
         "name": "no_empty_pages",
@@ -185,6 +187,26 @@ def check_figure_without_image(doc_data: dict) -> list[dict]:
 
 def _normalized(text: str) -> str:
     return " ".join((text or "").split())
+
+
+def check_hidden_text(doc_data: dict) -> list[dict]:
+    """A WARNING for every page merge.py added hidden text to
+    (lib/hidden_text.py): the PDF carries more than the page shows, so a
+    person learns of it. Never a failure: the text is in the output."""
+    warnings = []
+    for n, page in sorted(doc_data["pages"].items()):
+        rows = [el for el in page.get("elements", []) if el.get("hidden")][1:]
+        if rows:
+            warnings.append({
+                "name": "hidden_text",
+                "page": n,
+                "rows": len(rows),
+                "detail": (
+                    f"page {n}: {len(rows)} rows of text are in the PDF's text layer but not drawn "
+                    f"(clipped out of view); kept in the output as a marked blockquote"
+                ),
+            })
+    return warnings
 
 
 def check_orphan_figure_caption(doc_data: dict) -> list[dict]:
@@ -641,7 +663,11 @@ def _words(text: str) -> Counter:
 
 def _element_words(el: dict) -> Counter:
     """Words of the text an element carries from the page: its text,
-    caption, figure_text and table cells -- never the agent's description."""
+    caption, figure_text and table cells -- never the agent's description,
+    and nothing from hidden text (lib/hidden_text.py), which the clipped
+    text layer leaves out: its words would pass for a neighbour's surplus."""
+    if el.get("hidden"):
+        return Counter()
     parts = [el.get("text") or "", el.get("caption") or "", el.get("figure_text") or ""]
     parts += [str(cell) for row in el.get("rows") or [] for cell in row]
     return _words(" ".join(parts))
@@ -846,6 +872,7 @@ def main() -> None:
     warnings = (
         check_large_region_excluded(doc_data, page_areas)
         + check_orphan_figure_caption(doc_data)
+        + check_hidden_text(doc_data)
         + check_figure_without_image(doc_data)
         + check_table_as_figure(doc_data)
         + toc_unparsed_warnings(next(c for c in checks if c["name"] == "toc_headings_match"))

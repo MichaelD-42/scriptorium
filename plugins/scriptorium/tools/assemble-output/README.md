@@ -26,6 +26,16 @@ The one place all three extraction tiers converge. Three scripts:
    element that is empty afterwards is dropped. The page records the count
    as `furniture_lines_removed` (absent when zero). `text` bodies are not
    touched.
+   For a PDF, each page (a printed TOC page aside) then gets its hidden
+   text appended (`lib/hidden_text.py`): lines the text layer holds but a
+   clip path keeps off the page, so no renderer draws them. They are
+   `paragraph` elements with `"hidden": true`: first the marker line
+   "In the PDF's text layer, not shown on the page:", then one per printed
+   row, its lines joined with ` | `. Every tier gets them, since they come
+   from the text layer after the shards are merged. Markdown and md-tree
+   render them as a blockquote (the marker bold), HTML as
+   `<blockquote class="hidden-text">`, ReqIF as a "Hidden text" object;
+   jsonl carries `hidden`.
    Each page's elements are then read column by column where text columns
    stand side by side (`order_column_bands`), and a bitmap image whose OCR
    text holds at least 90% of a table's words on the page, every OCR word

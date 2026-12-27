@@ -19,6 +19,15 @@ PDF, PowerPoint (`.pptx`), Word (`.docx`), Excel (`.xlsx`), HTML (`.html`),
 and standalone images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.tiff`) are
 implemented today.
 
+## 0.9.9
+
+- PDF text that a clip path keeps off the page (a slide exported with part
+  of its content cut off) is kept: `merge.py` appends it after the page's
+  content, every tier, as a blockquote headed "In the PDF's text layer,
+  not shown on the page:". The grader treats it as correct by design;
+  gates warn `hidden_text` and leave it out of coverage and empty-page
+  checks. Pre-analysis lists the `hidden_text` quirk.
+
 ## 0.9.8
 
 - Auto-accept also covers the two gates that lose no content and that no

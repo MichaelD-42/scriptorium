@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import elements as elements_lib  # noqa: E402
 import furniture as furniture_lib  # noqa: E402
+import hidden_text  # noqa: E402
 import paths  # noqa: E402
 
 
@@ -26,6 +27,25 @@ def load_furniture_text(doc: str) -> str | None:
         return None
     triage = json.loads(triage_path.read_text(encoding="utf-8"))
     return triage.get("furniture_text")
+
+
+def add_hidden_text(pages: dict, input_path: Path) -> None:
+    """Append each page's hidden text (lib/hidden_text.py): lines its text
+    layer holds but a clip path keeps off the page. Added after the shards
+    are merged, so every tier gets it and no page-break join touches it."""
+    import fitz  # PyMuPDF
+
+    found = []
+    with fitz.open(input_path) as pdf:
+        for n, page in pages.items():
+            if page.get("skipped") == "toc" or n > pdf.page_count:
+                continue
+            extra = hidden_text.hidden_elements(pdf[n - 1])
+            if extra:
+                page.setdefault("elements", []).extend(extra)
+                found.append(n)
+    if found:
+        print(f"hidden text kept (in the text layer, not drawn) on pages: {found}", file=sys.stderr)
 
 
 def main() -> None:
@@ -53,6 +73,8 @@ def main() -> None:
         page_heights={n: s[1] for n, s in page_sizes.items()},
         page_widths={n: s[0] for n, s in page_sizes.items()},
     )
+    if input_format == "pdf":
+        add_hidden_text(pages, input_path)
     removed = sum(p.get("furniture_lines_removed", 0) for p in pages.values())
     if removed:
         print(f"furniture lines removed from ocr/vision bodies: {removed}", file=sys.stderr)

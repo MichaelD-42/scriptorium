@@ -24,6 +24,8 @@
 {% for el in page.elements %}
 {% if el.type == "heading" %}
 <h{{ el.level }}>{{ el.text | strike }}</h{{ el.level }}>
+{% elif el.type == "paragraph" and el.hidden %}
+<blockquote class="hidden-text"><p>{{ el.text | strike }}</p></blockquote>
 {% elif el.type == "paragraph" %}
 <p>{{ el.text | strike }}</p>
 {% elif el.type == "list_item" %}

@@ -216,7 +216,8 @@ def _build_spec_objects_and_hierarchy(content: ET.Element, doc: str, doc_data: d
             spec_object.set("LONG-NAME", el["text"][:100])
             _add_string_value(values, CHAPTER_NAME_ATTR_ID, el["text"])
         elif el["type"] == "paragraph":
-            spec_object.set("LONG-NAME", "Paragraph")
+            # Hidden text: in the PDF's text layer, never drawn (lib/hidden_text.py).
+            spec_object.set("LONG-NAME", "Hidden text" if el.get("hidden") else "Paragraph")
             _add_xhtml_value(values, TEXT_ATTR_ID, _paragraph_xhtml(el["text"]))
         elif el["type"] == "list_item":
             # Task A4b: "the list item's rendered text as a paragraph" --
